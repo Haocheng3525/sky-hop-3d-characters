@@ -1,0 +1,114 @@
+[
+  {
+    "aabb_min": [
+      -0.461,
+      0.0,
+      -0.199
+    ],
+    "aabb_size": [
+      0.923,
+      1.0,
+      0.399
+    ],
+    "anims": [
+      "Idle",
+      "Jump"
+    ],
+    "char": "minion",
+    "materials": [
+      "Material.001"
+    ],
+    "mesh_count": 1,
+    "ok": true,
+    "texture_count": 3,
+    "textures": [
+      "1024x1024",
+      "1024x1024",
+      "1024x1024"
+    ]
+  },
+  {
+    "aabb_min": [
+      -0.373,
+      0.0,
+      -0.2
+    ],
+    "aabb_size": [
+      0.745,
+      1.0,
+      0.4
+    ],
+    "anims": [
+      "Idle",
+      "Jump"
+    ],
+    "char": "bean",
+    "materials": [
+      "Material.001"
+    ],
+    "mesh_count": 1,
+    "ok": true,
+    "texture_count": 3,
+    "textures": [
+      "1024x1024",
+      "1024x1024",
+      "1024x1024"
+    ]
+  },
+  {
+    "aabb_min": [
+      -0.41,
+      0.0,
+      -0.096
+    ],
+    "aabb_size": [
+      0.82,
+      1.0,
+      0.193
+    ],
+    "anims": [
+      "Idle",
+      "Jump"
+    ],
+    "char": "runner",
+    "materials": [
+      "Material.001"
+    ],
+    "mesh_count": 1,
+    "ok": true,
+    "texture_count": 3,
+    "textures": [
+      "1024x1024",
+      "1024x1024",
+      "1024x1024"
+    ]
+  },
+  {
+    "aabb_min": [
+      -0.444,
+      0.0,
+      -0.241
+    ],
+    "aabb_size": [
+      0.889,
+      1.0,
+      0.481
+    ],
+    "anims": [
+      "Idle",
+      "Jump"
+    ],
+    "char": "monster",
+    "materials": [
+      "Material.001"
+    ],
+    "mesh_count": 1,
+    "ok": true,
+    "texture_count": 3,
+    "textures": [
+      "1024x1024",
+      "1024x1024",
+      "1024x1024"
+    ]
+  }
+]

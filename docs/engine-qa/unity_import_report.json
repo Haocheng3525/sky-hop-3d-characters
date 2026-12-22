@@ -1,0 +1,6 @@
+[
+{"char":"minion","ok":true,"clips":["Jump@0.86","Idle@2.40"],"materials":["Material.001"],"textures":["texture_pbr_20250901:1024x1024","texture_pbr_20250901_metallic-texture_pbr_20250901_roughness:1024x1024","texture_pbr_20250901_normal:1024x1024"],"hasPrefab":true,"boundsSize":[0.923,1.000,0.399],"boundsMin":[-0.461,0.000,-0.199]},
+{"char":"bean","ok":true,"clips":["Jump@0.86","Idle@2.40"],"materials":["Material.001"],"textures":["texture_pbr_20250901:1024x1024","texture_pbr_20250901_metallic-texture_pbr_20250901_roughness:1024x1024","texture_pbr_20250901_normal:1024x1024"],"hasPrefab":true,"boundsSize":[0.745,1.000,0.400],"boundsMin":[-0.373,0.000,-0.200]},
+{"char":"runner","ok":true,"clips":["Jump@0.86","Idle@2.40"],"materials":["Material.001"],"textures":["texture_pbr_20250901:1024x1024","texture_pbr_20250901_metallic-texture_pbr_20250901_roughness:1024x1024","texture_pbr_20250901_normal:1024x1024"],"hasPrefab":true,"boundsSize":[0.820,1.000,0.193],"boundsMin":[-0.410,0.000,-0.096]},
+{"char":"monster","ok":true,"clips":["Jump@0.86","Idle@2.40"],"materials":["Material.001"],"textures":["texture_pbr_20250901:1024x1024","texture_pbr_20250901_metallic-texture_pbr_20250901_roughness:1024x1024","texture_pbr_20250901_normal:1024x1024"],"hasPrefab":true,"boundsSize":[0.889,1.000,0.481],"boundsMin":[-0.444,0.000,-0.241]}
+]
