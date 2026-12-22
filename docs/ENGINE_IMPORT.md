@@ -37,6 +37,19 @@
   - `Assets/Characters/Ready/*.controller` 与 `*.prefab`：已生成好的四套控制器与 prefab，可直接复制到 Unity 工程使用。
 - 1 单位 = 1 米；角色身高 1.0，脚底在原点，正面 +Z。
 
+## 角色切换测试场景（已做实并实测通过）
+
+两个引擎各提供一套可直接运行的 CharacterShowcase 场景，功能一致：`1/2/3/4` 切换四角色、空格跳跃、`A/D` 左右移动，UI 按钮也可点击切换/跳跃；状态机为「落地 Idle / 离地 Jump」。自动化验证结果见 `docs/engine-qa/godot_scenario_report.json`（PASS=true）与 `unity_scenario_report.json`（PASS=true）。
+
+### Godot
+- 把 `engine/godot/showcase.gd` 与 `showcase.tscn` 连同 `characters/*.glb` 放进项目，打开 `showcase.tscn` 运行即玩。
+- `showcase.gd` 暴露 `select_character(i)` / `trigger_jump()` / `set_move(dir)` / `step(delta)` / `get_status()`，便于自动化测试；`scenario_test.gd` 即四角色切换 + 跳跃落地验证脚本。
+
+### Unity
+- 把 `engine/unity/Assets/` 整个目录拷入 Unity 工程的 `Assets/`（含 `CharacterSwitcher.cs`、`Editor/`、`Characters/Ready/`、`Scenes/CharacterShowcase.unity`），并把 `game/assets/characters/*.glb` 放入 `Assets/Characters/`。
+- 依次执行菜单脚本 `SetupAnimatorControllers.Run` → `BuildShowcaseScene.Run`（构建场景）→ 打开 `Assets/Scenes/CharacterShowcase.unity` 运行即玩；`VerifyScenario.Run` 为自动化验证脚本。
+- `CharacterSwitcher` 同样暴露 `SelectCharacter(i)` / `TriggerJump()` / `SetMove(dir)` / `Step(dt)` / `GetState()`。
+
 ## 已知边界
 - 原始混元 3D 模型为三角面静态网格，无骨骼蒙皮；本次动画为 `CharacterRoot` 节点级 Idle/Jump（呼吸、摇摆、挤压拉伸），不是骨骼动画。
 - 01 小黄人背面保留用户指定的第一版手形凸起伪影；已在 `01-minion/VERSION.md` 登记。

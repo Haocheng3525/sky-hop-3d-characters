@@ -1,0 +1,9 @@
+{"pass":true,"results":[
+{"action":"select","expect":0,"state":"idx=0 switches=1 jumps=0 grounded=True y=0.000 state=1432961145"},
+{"action":"select","expect":1,"state":"idx=1 switches=2 jumps=0 grounded=True y=0.000 state=1432961145"},
+{"action":"select","expect":2,"state":"idx=2 switches=3 jumps=0 grounded=True y=0.000 state=1432961145"},
+{"action":"select","expect":3,"state":"idx=3 switches=4 jumps=0 grounded=True y=0.000 state=1432961145"},
+{"action":"jump","state":"idx=3 switches=4 jumps=1 grounded=False y=0.320 state=1432961145"},
+{"action":"land","state":"idx=3 switches=4 jumps=1 grounded=True y=0.000 state=1432961145"},
+{"action":"move","state":"idx=3 switches=4 jumps=1 grounded=True y=0.000 state=1432961145"}
+]}

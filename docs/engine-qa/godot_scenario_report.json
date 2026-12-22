@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "action": "select",
+      "expect": 0,
+      "status": {
+        "animation": "Idle",
+        "instance_ok": true,
+        "jump_count": 0,
+        "on_ground": true,
+        "position_y": 0.0,
+        "selected": "minion",
+        "selected_index": 0,
+        "switch_count": 1
+      }
+    },
+    {
+      "action": "select",
+      "expect": 1,
+      "status": {
+        "animation": "Idle",
+        "instance_ok": true,
+        "jump_count": 0,
+        "on_ground": true,
+        "position_y": 0.0,
+        "selected": "bean",
+        "selected_index": 1,
+        "switch_count": 2
+      }
+    },
+    {
+      "action": "select",
+      "expect": 2,
+      "status": {
+        "animation": "Idle",
+        "instance_ok": true,
+        "jump_count": 0,
+        "on_ground": true,
+        "position_y": 0.0,
+        "selected": "runner",
+        "selected_index": 2,
+        "switch_count": 3
+      }
+    },
+    {
+      "action": "select",
+      "expect": 3,
+      "status": {
+        "animation": "Idle",
+        "instance_ok": true,
+        "jump_count": 0,
+        "on_ground": true,
+        "position_y": 0.0,
+        "selected": "monster",
+        "selected_index": 3,
+        "switch_count": 4
+      }
+    },
+    {
+      "action": "jump",
+      "status": {
+        "animation": "Jump",
+        "instance_ok": true,
+        "jump_count": 1,
+        "on_ground": false,
+        "position_y": 0.32,
+        "selected": "monster",
+        "selected_index": 3,
+        "switch_count": 4
+      }
+    },
+    {
+      "action": "land",
+      "status": {
+        "animation": "Idle",
+        "instance_ok": true,
+        "jump_count": 1,
+        "on_ground": true,
+        "position_y": 0.0,
+        "selected": "monster",
+        "selected_index": 3,
+        "switch_count": 4
+      }
+    },
+    {
+      "action": "move",
+      "status": {
+        "animation": "Idle",
+        "instance_ok": true,
+        "jump_count": 1,
+        "on_ground": true,
+        "position_y": 0.0,
+        "selected": "monster",
+        "selected_index": 3,
+        "switch_count": 4
+      }
+    }
+  ]
+}

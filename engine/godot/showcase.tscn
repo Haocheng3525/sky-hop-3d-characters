@@ -1,0 +1,35 @@
+[gd_scene load_steps=3 format=3 uid="uid://bshowcase001"]
+
+[ext_resource type="Script" path="res://showcase.gd" id="1_show"]
+
+[sub_resource type="Environment" id="Environment_showcase"]
+background_color = Color(0.08, 0.09, 0.14, 1)
+
+[node name="CharacterShowcase" type="Node3D"]
+script = ExtResource("1_show")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 3.2)
+fov = 45.0
+current = true
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.25, 0.433, 0, 0.866, 0.5, -0.5, -0.433, 0.75, 0, 3, 0)
+light_energy = 1.6
+shadow_enabled = true
+
+[node name="FillLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.866, -0.25, -0.433, 0, 0.866, -0.5, 0.5, -0.433, 0.75, 0, 2, 0)
+light_energy = 0.7
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_showcase")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Hint" type="Label" parent="UI"]
+offset_left = 20.0
+offset_top = 16.0
+offset_right = 700.0
+offset_bottom = 60.0
+text = "Godot 4.8 — 1/2/3/4 切换角色 · Space 跳跃 · A/D 移动"
