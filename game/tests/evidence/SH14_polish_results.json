@@ -1,0 +1,115 @@
+{
+  "ts": "2026-12-19T07:22:27.328Z",
+  "extra": [
+    "--disable-gpu"
+  ],
+  "failures": 0,
+  "total": 7,
+  "results": [
+    {
+      "name": "P1 页面无异常 / WebGL glError=0",
+      "pass": true,
+      "detail": {
+        "glErr": 0,
+        "meshes": {
+          "box": 324,
+          "island": 504,
+          "cone": 288,
+          "cape": 216,
+          "spikeCone": 48,
+          "sphere": 960,
+          "sphereLow": 240,
+          "star": 120,
+          "ridgeFar": 336,
+          "ridgeMid": 288,
+          "ridgeNear": 288
+        },
+        "config": {
+          "maxAirJumps": 1,
+          "airJumpVelocity": 620
+        },
+        "levels": 46,
+        "title": "拾星跃迁 3D · 46关长赛道",
+        "screen": "start"
+      }
+    },
+    {
+      "name": "P2 圆润高细分网格已加载（box≥100 顶点、sphere≥500 顶点、island/cape/cone 存在）",
+      "pass": true,
+      "detail": {
+        "box": 324,
+        "island": 504,
+        "cone": 288,
+        "cape": 216,
+        "spikeCone": 48,
+        "sphere": 960,
+        "sphereLow": 240,
+        "star": 120,
+        "ridgeFar": 336,
+        "ridgeMid": 288,
+        "ridgeNear": 288
+      }
+    },
+    {
+      "name": "P3 二段跳参数已生效",
+      "pass": true,
+      "detail": {
+        "maxAirJumps": 1,
+        "airJumpVelocity": 620
+      }
+    },
+    {
+      "name": "P4 开始进入 playing",
+      "pass": true,
+      "detail": {
+        "screen": "playing",
+        "y": 426,
+        "air": 0
+      }
+    },
+    {
+      "name": "P5 真实键盘二段跳生效（maxAir=1 且爬升 >140px，显著高于单跳 120px）",
+      "pass": true,
+      "detail": {
+        "tries": 1,
+        "yBase": 426,
+        "minY": 224.9,
+        "gain": 201.1,
+        "rec": {
+          "minY": 224.875,
+          "maxAir": 1,
+          "dbl": 0,
+          "frames": 70
+        }
+      }
+    },
+    {
+      "name": "P6 高细分几何下 46 关逐关渲染 glError=0",
+      "pass": true,
+      "detail": {
+        "err": 0,
+        "bad": [],
+        "levels": 46
+      }
+    },
+    {
+      "name": "P7 Runtime.exceptionThrown = 0",
+      "pass": true,
+      "detail": []
+    }
+  ],
+  "exceptions": [],
+  "meshes": {
+    "box": 324,
+    "island": 504,
+    "cone": 288,
+    "cape": 216,
+    "spikeCone": 48,
+    "sphere": 960,
+    "sphereLow": 240,
+    "star": 120,
+    "ridgeFar": 336,
+    "ridgeMid": 288,
+    "ridgeNear": 288
+  }
+}

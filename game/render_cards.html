@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><title>角色卡片渲染</title>
+<style>html,body{margin:0;background:#12101c}#row{display:flex}.card{width:480px;height:600px;position:relative;background:radial-gradient(80% 60% at 50% 30%,#39304f 0%,#1a1728 70%,#12101c 100%)}canvas{display:block;width:480px;height:600px}.tag{position:absolute;left:0;right:0;bottom:10px;text-align:center;color:#ffe6a8;font:20px sans-serif;text-shadow:0 2px 6px #000}</style></head>
+<body><div id="row"></div>
+<script src="assets/lib/three.min.js"></script>
+<script src="assets/lib/GLTFLoader.js"></script>
+<script src="assets/lib/RoomEnvironment.js"></script>
+<script>
+const NAMES=['小黄人','憨豆先生','跑酷主角','怪兽伙伴'];
+const FILES=['minion','bean','runner','monster'];
+const row=document.getElementById('row');
+const loader=new THREE.GLTFLoader();
+let pending=4;
+window.__ready=false; window.__errors=[];
+for(let i=0;i<4;i++){
+  const box=document.createElement('div');box.className='card';
+  const cv=document.createElement('canvas');cv.width=480;cv.height=600;box.appendChild(cv);
+  const tag=document.createElement('div');tag.className='tag';tag.textContent=NAMES[i];box.appendChild(tag);
+  row.appendChild(box);
+  const r=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,preserveDrawingBuffer:true});
+  r.setSize(480,600,false);r.setPixelRatio(1);r.outputEncoding=THREE.sRGBEncoding;
+  r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=0.82;
+  const sc=new THREE.Scene();
+  const pm=new THREE.PMREMGenerator(r);
+  sc.environment=pm.fromScene(new THREE.RoomEnvironment(),0.04).texture;
+  sc.add(new THREE.HemisphereLight(0xc7d4f0,0x241c34,0.35));
+  const key=new THREE.DirectionalLight(0xffe6c4,0.95);key.position.set(2.5,4,3);sc.add(key);
+  const rim=new THREE.DirectionalLight(0xcfd8ff,0.5);rim.position.set(-2.5,2.5,-3);sc.add(rim);
+  const cam=new THREE.PerspectiveCamera(30,480/600,0.01,100);
+  cam.position.set(0,1.05,3.5);cam.lookAt(0,0.52,0);
+  loader.loadAsync('assets/characters/'+FILES[i]+'.glb').then(g=>{
+    sc.add(g.scene);
+    const mix=new THREE.AnimationMixer(g.scene);
+    const clip=THREE.AnimationClip.findByName(g.animations,'Idle');
+    if(clip){const a=mix.clipAction(clip);a.play();mix.update(0.62);}
+    g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+    r.render(sc,cam);
+    if(--pending===0){window.__ready=true;document.body.dataset.ready='1';}
+  }).catch(e=>{window.__errors.push(String(e));if(--pending===0)window.__ready=true;});
+}
+</script></body></html>

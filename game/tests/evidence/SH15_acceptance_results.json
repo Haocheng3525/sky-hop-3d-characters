@@ -1,0 +1,138 @@
+{
+  "ts": "2026-12-19T08:44:07.595Z",
+  "extra": [
+    "--disable-gpu"
+  ],
+  "failures": 0,
+  "total": 10,
+  "results": [
+    {
+      "name": "S1 页面无异常 / WebGL glError=0 / hazards 契约就绪",
+      "pass": true,
+      "detail": {
+        "glErr": 0,
+        "levels": 46,
+        "title": "拾星跃迁 3D · 46关怪兽星雨",
+        "screen": "start",
+        "hazards": true,
+        "toon": true,
+        "weatherLoc": true,
+        "meshes": {
+          "box": 324,
+          "island": 504,
+          "cone": 288,
+          "cape": 216,
+          "spikeCone": 48,
+          "sphere": 960,
+          "sphereLow": 240,
+          "star": 120,
+          "hairStrand": 144,
+          "wing": 144,
+          "ridgeFar": 336,
+          "ridgeMid": 288,
+          "ridgeNear": 288
+        }
+      }
+    },
+    {
+      "name": "S2 46 关玩法差异化 + 怪兽 54/45 + 天降 62 + 三套天气",
+      "pass": true,
+      "detail": {
+        "hints": 45,
+        "recipes": 29,
+        "walkers": 54,
+        "flyers": 45,
+        "falling": 62,
+        "weather": {
+          "dusk": 16,
+          "mist": 16,
+          "starrain": 14
+        }
+      }
+    },
+    {
+      "name": "S3 开始进入 playing（黄昏晴空）",
+      "pass": true,
+      "detail": {
+        "screen": "playing",
+        "weather": "dusk",
+        "air": 0
+      }
+    },
+    {
+      "name": "S4 薄雾晨光(L23) / 暮色星雨(L46) 天气切换与怪兽天降渲染 glError=0",
+      "pass": true,
+      "detail": [
+        {
+          "level": 23,
+          "weather": "mist",
+          "glErr": 0,
+          "monsters": 2,
+          "falling": 2
+        },
+        {
+          "level": 46,
+          "weather": "starrain",
+          "glErr": 0,
+          "monsters": 5,
+          "falling": 3
+        }
+      ]
+    },
+    {
+      "name": "S4b 怪兽/天降陷阱近景渲染 glError=0",
+      "pass": true,
+      "detail": {
+        "anchor": 3225,
+        "phase": "warn",
+        "glErr": 0,
+        "monsters": 5,
+        "falling": 3
+      }
+    },
+    {
+      "name": "S5a 真实键盘 Space 绑定生效并触发起跳",
+      "pass": true,
+      "detail": {
+        "held": true,
+        "onGround": false,
+        "vy": -75
+      }
+    },
+    {
+      "name": "S5b 二段跳物理仍生效（爬升 >140px 且触发 1 次二段跳）",
+      "pass": true,
+      "detail": {
+        "gain": 241.2,
+        "dbl": 1,
+        "maxAirJumps": 1
+      }
+    },
+    {
+      "name": "S6 踩头消灭巡逻怪并弹起 + 得分 150",
+      "pass": true,
+      "detail": {
+        "level": 3,
+        "stomped": 1,
+        "alive": false,
+        "vy": -440,
+        "stompScore": 150
+      }
+    },
+    {
+      "name": "S7 46 关逐关渲染 glError=0",
+      "pass": true,
+      "detail": {
+        "err": 0,
+        "bad": [],
+        "levels": 46
+      }
+    },
+    {
+      "name": "S8 Runtime.exceptionThrown = 0",
+      "pass": true,
+      "detail": []
+    }
+  ],
+  "exceptions": []
+}
