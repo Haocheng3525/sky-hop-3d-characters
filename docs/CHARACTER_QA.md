@@ -148,3 +148,13 @@
 - Godot `showcase.tscn/showcase.gd`：新增 `SkyBackdrop`（五段暮紫渐变 shader `dusk_sky.gdshader` + 200 颗闪烁星点 `starfield.gd` + 5 颗渐隐尾迹流星 `meteor.gd`），10 朵 tint 云按正弦视差/bob 漂移；`scenario_test.gd` 追加背景断言。无头验证 `SCENARIO_PASS=true`，`BACKGROUND` 实测 `cloud_count=10, meteor_count=5, star_count=200, background_time 0→0.5` 且第一朵云坐标 `(−8.800,1.250)→(−8.775,1.303)`。
 - Unity `BuildShowcaseScene.cs`、`BackgroundAnimator.cs`、`DuskSky.shader`、`Starfield.shader`：同等星空/10 朵 tint 云/5 条 `LineRenderer` 流星；`VerifyScenario.cs` 追加背景断言。无头构建与验证 `PASS=True`，`clouds=10 meteors=5 active=2→4 t=0.000→0.500`。
 - 局限：无头验证只证明对象/材质/时间驱动与角色状态，未做 GPU 像素级截图；建议在带 GPU 的编辑器内目视确认渐变与尾迹细节。
+
+## 12. 写实草地地形模块与隐藏式陷阱（2026-12-23）
+用户要求写实风格草地（地形模块拼接、自然起伏接缝、PBR 草丝/枯草/碎石/落叶/泥土斑块/踩踏压痕、光影柔和）与融入草地的写实陷阱（尖刺平时藏在草地下、靠近触发从土坑升起、齐平覆草压力板、克制尘土粒子、碰撞匹配、全关卡统一、玩法不变）。全部改动只在 `game/assets/three-app.js` 渲染层，`index.html` 物理/判定/关卡数据零改动。
+
+- **程序化 PBR 贴图**（512×512 CanvasTexture，mulberry 种子确定性，init 一次生成）：草地反照率 `#4d6b3c/#3b5730/#69834a` + 泥土斑块 `#6b4f38` + 枯草 `#a58b56` + 落叶 `#8a6a3c/#6f4c2a` + 小石块 `#7b7a72` + 踩踏压痕；roughnessMap 0.78–0.98、由高度场推导 normalMap、低洼 AO 暗化；3 个色相微差变体。另建氧化铁/锈/泥土 PBR 组（`#3e3c39/#7a462b`、roughness 0.55–0.85、metalness 0.55、细划痕点蚀）。
+- **地形模块**：6 种自建位移顶面几何（细分顶点 ±1.3 起伏、锯齿不规则边缘、倒角接缝低洼、边缘 AO 顶点色、顶草/侧土双材质组），沿 x 排布 52–70 宽模块，自然不均接缝 2.2–4.2，3 交错深度行 z=-21/0/+21，独立 yaw/tilt/高差；深色风化土/岩 PBR 土基与接缝土芯露出暗土，与底部连续统一，不露天空。草丝按短 3–5（48%）/中 6–9（40%）/长 10–14（12%）分层抽样（16–26 簇/模块）、自然草绿 `#5c7d46/#6c8c50/#7d9a5c` 与枯草 `#b59b68/#a58b56`，另有碎石、落叶、泥土贴花、踩踏压痕与稀疏野花，全部 InstancedMesh 确定性散列、池化复用零逐帧分配。
+- **隐藏式尖刺陷阱**：每枚 `getSpikeTriangles` 三角配平齐覆泥锈铁板（板缘薄草覆盖）+ 暗土坑；玩家中心距 <135 触发 0.24 s ease-out cubic 升起，<165 维持，离开 0.35 s ease-in 回落；底面由 `base-1.15·tr.h` 升至 `base`，尺度 `tr.w+2 × tr.h+2` 与静态碰撞三角吻合；升起瞬间 9 粒土色尘粒 0.45 s 重力淡出；状态按 level+尖刺+三角键存 Map，切关清空。原有静态命中盒不变，跑跳玩法不受影响。
+- **其余陷阱统一 PBR**：拉杆、摆动原木、旋转碎石、落石/炸弹、投射物、怪兽/重甲兽全部改为氧化铁/锈/风化木石/低饱和泥土毛皮，移除旧霓虹红橙 `DANGER` 与 `glowMats` 呼吸脉动。
+- **柔和环境光跟随**：key 光 2048 阴影贴图、ortho ±480/340/-260、bias -0.0004、normalBias 0.5、radius 3.5；`renderGame()` 每帧 key=`(camX+160,260,190)`、target=`(camX,0,0)`、强度 `0.90+0.06·sin(t·0.35)`，ACES exposure 0.82；接缝与低洼处自然形成柔和阴影；影棚切回原布光。
+- **验证**：`three_anim_regression.mjs` 22/22、`three_bg_regression.mjs` 8/8、`char_switch_regression.mjs` 5/5 全通过；`_grass_shots.mjs`、`_trap_shots.mjs` 无页面异常，无头 Edge 约 115 draw calls。游戏内实拍见 `game/tests/evidence/vis_grass_closeup.png`（近景地形模块/接缝/铁板/土坑/升起尖刺）、`vis_grass_near_spike_dust.png`（尘土粒子）、`vis_grass_spike_hidden.png`（隐藏态）、`vis_grasspbr_spikes.png`（常规关卡视角）。
