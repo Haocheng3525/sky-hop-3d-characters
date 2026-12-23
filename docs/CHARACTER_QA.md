@@ -41,3 +41,22 @@
 - 点击「跳跃预览」后当前角色动画从 `Idle` 切到 `Jump`；
 - 进入游戏后强制离地，角色动画切到 `Jump`，落地后回到 `Idle`；
 - 浏览器控制台无报错，贴图未丢失。
+
+## 6. Web 关卡 3D 背景/地板缺失与人物重影修复（2026-12-23）
+用户反馈：进游戏后「背景和地板都没有了，人物走过的地方都有重影」。用无头 Edge（真实 WebGL，经本地 HTTP 加载 GLTF）复现并定位到两处根因，均在同一文件 `game/assets/three-app.js`：
+
+| 现象 | 根因 | 修复 |
+|---|---|---|
+| 背景（彩色云/远树/岩台）与地板（平台/草丛）全部消失，只剩角色和 2D 星空 | `initGame()` 里调用的 `loadFresh(file)` 从未定义，24 个关卡模型全部加载失败并被静默跳过（`ThreeApp.models` 为空，`gameReady` 却仍为 `true`） | 第 26 行新增 `const loadFresh=url=>A.loader.loadAsync(BASE+url)`；模型加载数 0 → 28 |
+| 人物走过之处留拖影，残影叠满后遮住底层天空 | 叠层画布开启 `preserveDrawingBuffer:true` + `autoClear:false`，而 `renderGame()` 只清深度 `clear(false,true,false)`，颜色缓冲逐帧累积 | `renderGame()` 改为 `setScissorTest(false)` + `setClearColor(0x000000,0)` + `clear(true,true,true)`，每帧清成透明再绘制 |
+
+回归脚本 `tests/three_bg_regression.mjs`（真实 Edge + CDP，走「开始界面→角色选择影棚→用此角色开始游戏→移动→暂停→继续」全流程）：
+
+- R1 28 个关卡模型全部载入（`plat/grass/cloudA/cloudB/cloudC/star/flag/tree/rock/enemy` 无缺失）；
+- R2 影棚 `screen=select`、`#gl3d` 显示正常（见 `SH17_01_studio.png`）；
+- R3 点击「用此角色开始游戏」后 `screen=playing`；
+- R4 3D 叠层不透明像素占比 0.213（<0.42），透出底层天空，无影棚底残留；
+- R5 静止 0.9s 前后占比 0.213 → 0.213，无残影累积；
+- R6 右移后占比 0.213，人物无拖影（对比修复前 `before_03_walk_end.png` 与修复后 `SH17_03_walk_mid.png`）；
+- R7 暂停/继续后占比 0.212，流程正常；R8 全流程 0 个页面异常；
+- 结论：`RESULT: ALL PASS`（8/8）。

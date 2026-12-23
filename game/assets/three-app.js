@@ -23,6 +23,8 @@
     if(!loadCache.has(url)) loadCache.set(url,A.loader.loadAsync(BASE+url));
     return loadCache.get(url);
   }
+  // 关卡模型独立载入（不共用可变模板，不走角色缓存）；失败时由调用方跳过该模型
+  const loadFresh=url=>A.loader.loadAsync(BASE+url);
   // 每个角色是一个独立 GLB：1 米高、脚底 y=0、正面朝 +Z，自带 Idle / Jump 节点动画
   async function assemble(info){
     const g=await A.loader.loadAsync(CHAR_BASE+info.file);
@@ -201,9 +203,12 @@
     const r=A.renderer, sc=A.scene, W=opt.W, H=opt.H, t=opt.t, camX=opt.camWorldX;
     A.gameRoot.visible=true; A.studioBase.visible=false;
     r.setSize(W,H,false);
+    // 叠层画布开着 preserveDrawingBuffer:autoClear=false：每帧必须清颜色为全透明，
+    // 否则上一帧人物/平台残影累计，遮住底层的天空与背景（重影、背景与地板消失）
+    r.setScissorTest(false);
     r.setClearColor(0x000000,0);
     r.setViewport(0,0,W,H); r.setScissor(0,0,W,H);
-    r.clear(false,true,false);
+    r.clear(true,true,true);
     flush();
     gameCam.aspect=W/H;
     gameCam.position.set(opt.eye[0],opt.eye[1],opt.eye[2]);
