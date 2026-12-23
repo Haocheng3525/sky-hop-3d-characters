@@ -17,6 +17,7 @@
   const A={ready:false,error:null,looks:CHARS,chars:[],scene:null,renderer:null,
            loader:new THREE.GLTFLoader(),_jumpTimer:0,_lastT:0,_selected:0};
   window.ThreeApp=A;
+  const clamp01=v=>Math.max(0,Math.min(1,v));
 
   const loadCache=new Map();
   function load(url){
@@ -116,13 +117,34 @@
       c.holder.visible=(i===selected);
       c.holder.position.set(0,0,20);
       c.holder.scale.setScalar(CHAR_H);
+      c.holder.rotation.set(0,0,0);
       c.facing.rotation.y=0;
     });
     const ch=A.chars[selected];
     if(ch){
-      if(A._jumpTimer>0){ A._jumpTimer-=dt; ch.play('Jump'); }
-      else ch.play('Idle');
+      // 模型是无骨骼静态雕塑，内置 Idle/Jump 只是根节点微幅 TRS；这里用整体挤压拉伸/腾空/摇摆做出看得见的动作
+      const tm=Number.isFinite(t)?t:0;
+      let hop=0, stretch=0, jumpP=0;
+      if(A._jumpTimer>0){
+        A._jumpTimer-=dt;
+        jumpP=clamp01(1-Math.max(0,A._jumpTimer)/0.9);
+        hop=Math.sin(Math.PI*jumpP)*4.8;                                   // 腾空（约 14% 身高）
+        stretch=jumpP<0.14?jumpP/0.14*0.07
+          :jumpP<0.72?0.08*Math.sin(Math.PI*(jumpP-0.14)/0.58)
+          :-0.13*Math.sin(Math.PI*(jumpP-0.72)/0.28);                     // 起跳拉伸 → 落地压缩
+        ch.play('Jump');
+      } else {
+        const br=Math.sin(tm*2.1);
+        stretch=br*0.028;                                                  // 待机呼吸
+        hop=0.6*(0.5-0.5*Math.cos(tm*2.1));                                // 轻微上下浮动
+        ch.play('Idle');
+      }
       ch.mixer.update(dt);
+      const sway=A._jumpTimer>0?0:Math.sin(tm*1.05)*0.055;                 // 待机左右轻摇
+      const pitch=A._jumpTimer>0?0:Math.sin(tm*0.82+0.6)*0.03;
+      ch.holder.position.set(0,hop,20);
+      ch.holder.scale.set(CHAR_H*(1-stretch*0.5),CHAR_H*(1+stretch),CHAR_H*(1-stretch*0.5));
+      ch.holder.rotation.set(pitch,0,sway);
     }
     r.render(sc,cam);
     r.setScissorTest(false);
@@ -302,23 +324,49 @@
     }
     const ex=st.level.exit;
     put('flag',ex.x,WY(ex.y)-2,14,38,58,0,0,0xffd0a0);
-    // 主角：四个 GLB 角色共享统一 1 米身高 / 朝向，播放内嵌 Idle / Jump 动画
+    // 主角：四个 GLB 角色共享统一 1 米身高 / 朝向；除内置 Idle/Jump 外叠加程序化跑跳动作
     const sel=opt.selectedChar||0, ch=A.chars[sel];
     for(let i=0;i<A.chars.length;i++) A.chars[i].holder.visible=(i===sel);
     const pl=st.player, px=pl.x+pl.w/2, py=WY(pl.y+pl.h);
     if(ch){
-      ch.holder.position.set(px,py,20);
-      ch.holder.scale.setScalar(64);
-      ch.facing.rotation.y=pl.facing>0?Math.PI/2:-Math.PI/2;
-      const moving=Math.abs(pl.vx)>8;
-      ch.play(!pl.onGround?'Jump':'Idle');
-      ch.mixer.update(opt.dt||0.016);
-      // 跑动时叠加轻微起伏，避免静态 T 姿态在横向移动时显得僵硬
-      if(moving&&pl.onGround){
-        const ph=(opt.t||0)*18;
-        ch.holder.rotation.z=Math.sin(ph)*0.025;
-        ch.holder.position.y=py+Math.abs(Math.sin(ph))*1.2;
-      }else{ ch.holder.rotation.z=0; }
+      const dtA=Math.min(0.05,Math.max(0.001,opt.dt||0.016)), tm=opt.t||0;
+      const speed=Math.abs(pl.vx||0), moving=speed>8, airborne=!pl.onGround;
+      const dir=(pl.facing||0)>=0?1:-1;
+      ch.play(airborne?'Jump':'Idle');
+      ch.mixer.update(dtA);
+      // 静态雕塑无骨骼：用前倾 + 弹跳 + 蹬地摇摆 + 挤压拉伸，让跑/跳/落地有可见的动作读感
+      const an=ch.anim||(ch.anim={phase:0,runK:0,land:0,wasAir:false});
+      if(airborne) an.wasAir=true;
+      else if(an.wasAir){ an.wasAir=false; an.land=1; }
+      an.land=Math.max(0,an.land-dtA/0.24);
+      an.runK+=(((moving&&!airborne)?1:0)-an.runK)*Math.min(1,dtA*14);
+      if(moving&&!airborne) an.phase+=dtA*(9.8+Math.min(5,speed*0.012));
+      const ph=an.phase, mk=an.runK;
+      let rz=0, ry=0, sx=1, sy=1, dy=0;
+      const br=Math.sin(tm*2.2);
+      dy+=br*1.0; sy+=br*0.016; sx-=br*0.008;                     // 待机呼吸起伏
+      if(mk>0.01&&!airborne){
+        dy+=Math.abs(Math.sin(ph))*7.6*mk;                        // 跑步弹跳
+        rz+=-dir*(0.20+0.05*Math.abs(Math.sin(ph)))*mk;           // 朝行进方向前倾
+        rz+=Math.sin(ph*2)*0.06*mk;                               // 蹬地前后摆
+        ry+=Math.sin(ph)*0.22*mk;                                 // 躯干左右扭
+        const sq=Math.sin(ph*2);
+        sy+=sq*0.07*mk; sx-=sq*0.042*mk;                          // 触地压缩 / 腾起拉伸
+      }
+      if(airborne){
+        const rising=(pl.vy||0)<0;
+        sy*=rising?1.12:1.04; sx*=rising?0.93:0.975;
+        rz+=-dir*(rising?0.075:0.035);
+        dy+=rising?2.4:0;
+      }
+      if(an.land>0){
+        const l=an.land*an.land;
+        sy*=1-0.17*l; sx*=1+0.11*l; dy-=1.2*l;                    // 落地压缩回弹
+      }
+      ch.facing.rotation.y=dir>0?Math.PI/2:-Math.PI/2;
+      ch.holder.position.set(px,py+dy,20);
+      ch.holder.scale.set(64*sx,64*sy,64*sx);
+      ch.holder.rotation.set(0,ry,rz);
     }
     r.render(sc,gameCam);
     return true;

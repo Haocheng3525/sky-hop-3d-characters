@@ -2761,7 +2761,8 @@ function render(){
     // GitHub CC0 GLB 角色影棚就绪时优先使用；未完成加载时回退到程序化影棚
     if(window.ThreeApp&&ThreeApp.ready){
       c3.style.display='block';
-      if(ThreeApp.renderStudio(selectedChar,canvas.width,canvas.height,state.levelTime))return;
+      // 影棚在暂停/开始界面也要持续做待机与跳跃预览：用真实时钟，不用会冻结的关卡计时
+      if(ThreeApp.renderStudio(selectedChar,canvas.width,canvas.height,performance.now()/1000))return;
     }
     c3.style.display='none';
     renderStudio(); return;
