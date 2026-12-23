@@ -26,7 +26,155 @@
   }
   // 关卡模型独立载入（不共用可变模板，不走角色缓存）；失败时由调用方跳过该模型
   const loadFresh=url=>A.loader.loadAsync(BASE+url);
-  // 每个角色是一个独立 GLB：1 米高、脚底 y=0、正面朝 +Z，自带 Idle / Jump 节点动画
+
+  // ---------- 自动蒙皮：静态雕塑源模型无骨骼，按几何区域现场分配权重生成 12 骨骼骨架 ----------
+  // 骨架：hips → spine → chest → head / arm(x±) → foreArm ; hips → thigh(x±) → shin
+  // 关节比例按各角色模型实测（根空间：脚底 y=0、身高 1、正面 +Z、x 为横向；+x 记作 L 侧）
+  const RIGS={
+    minion: {crotchY:.215,hipY:.245,kneeY:.115,legX:.062,shoulderY:.472,armX0:.195,elbowX:.330,armBand:.072,neckY:.800,spineY:.340,chestY:.420},
+    bean:   {crotchY:.325,hipY:.355,kneeY:.200,legX:.048,shoulderY:.530,armX0:.105,elbowX:.245,armBand:.068,neckY:.655,spineY:.440,chestY:.480},
+    runner: {crotchY:.270,hipY:.305,kneeY:.160,legX:.072,shoulderY:.722,armX0:.165,elbowX:.290,armBand:.062,neckY:.860,spineY:.420,chestY:.560},
+    monster:{crotchY:.155,hipY:.190,kneeY:.090,legX:.096,shoulderY:.475,armX0:.225,elbowX:.335,armBand:.066,neckY:.560,spineY:.300,chestY:.400}
+  };
+  const BONE_NAMES=['hips','spine','chest','head','armL','foreL','armR','foreR','thighL','shinL','thighR','shinR'];
+  const sstep=(a,b,v)=>{ const t=Math.max(0,Math.min(1,(v-a)/(b-a))); return t*t*(3-2*t); };
+  const lerp=(a,b,t)=>a+(b-a)*t;
+
+  function buildPuppet(root,name){
+    const S=RIGS[name]||RIGS.bean;
+    let src=null; root.traverse(o=>{ if(!src&&o.isMesh) src=o; });
+    if(!src||!src.geometry||!src.geometry.attributes||!src.geometry.attributes.position) return null;
+    root.updateMatrixWorld(true);
+    const geo=src.geometry.clone();
+    geo.applyMatrix4(src.matrixWorld);              // 烘焙到角色根空间（脚底 y=0、身高 1）
+    const P=geo.attributes.position, n=P.count;
+    const si=new Uint16Array(n*4), sw=new Float32Array(n*4), W=new Float32Array(12);
+    for(let i=0;i<n;i++){
+      const x=P.getX(i), y=P.getY(i), ax=Math.abs(x);
+      // 手臂权重：横向超过肩宽 + 位于手臂高度带；在肩部平滑过渡到胸
+      const band=1-sstep(S.armBand,S.armBand+0.035,Math.abs(y-S.shoulderY));
+      const wArm=sstep(S.armX0,S.armX0+0.05,ax)*band;
+      const wHead=sstep(S.neckY-0.03,S.neckY+0.035,y);       // 头部（颈以上）
+      const wLeg=1-sstep(S.crotchY-0.02,S.hipY+0.025,y);     // 腿部（裆以下）
+      const torso=Math.max(0,1-wArm-wHead-wLeg);
+      W.fill(0);
+      const fS=sstep(S.spineY-0.045,S.spineY+0.045,y), fC=sstep(S.chestY-0.045,S.chestY+0.045,y);
+      W[0]=torso*(1-fS); W[1]=torso*fS*(1-fC); W[2]=torso*fS*fC;
+      W[3]=wHead;
+      if(wArm>0){
+        const wF=sstep(S.elbowX-0.035,S.elbowX+0.05,ax), u=wArm*(1-wF), f=wArm*wF;
+        if(x>=0){ W[4]+=u; W[5]+=f; } else { W[6]+=u; W[7]+=f; }
+      }
+      if(wLeg>0){
+        const wS=1-sstep(S.kneeY-0.04,S.kneeY+0.045,y), th=wLeg*(1-wS), sh=wLeg*wS;
+        const rl=sstep(-0.025,0.025,x);                      // 裆中线左右平滑混合，分腿不撕裂
+        W[8]+=th*rl; W[9]+=sh*rl; W[10]+=th*(1-rl); W[11]+=sh*(1-rl);
+      }
+      // 取最大 4 个影响并归一化（GPU 蒙皮上限 4）
+      let a=-1,b=-1,c=-1,d=-1,wa=0,wb=0,wc=0,wd=0;
+      for(let k=0;k<12;k++){
+        const v=W[k]; if(v<=0.0005) continue;
+        if(v>wa){ d=c; wd=wc; c=b; wc=wb; b=a; wb=wa; a=k; wa=v; }
+        else if(v>wb){ d=c; wd=wc; c=b; wc=wb; b=k; wb=v; }
+        else if(v>wc){ d=c; wd=wc; c=k; wc=v; }
+        else if(v>wd){ d=k; wd=v; }
+      }
+      const sum=wa+wb+wc+wd||1, o=i*4;
+      si[o]=a<0?0:a; sw[o]=wa/sum;
+      si[o+1]=b<0?0:b; sw[o+1]=wb/sum;
+      si[o+2]=c<0?0:c; sw[o+2]=wc/sum;
+      si[o+3]=d<0?0:d; sw[o+3]=wd/sum;
+    }
+    geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(si,4));
+    geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(sw,4));
+    const bone={};
+    const mk=n=>{ const bb=new THREE.Bone(); bb.name=n; bone[n]=bb; return bb; };
+    const hips=mk('hips'); hips.position.set(0,S.hipY,0);
+    const spine=mk('spine'); spine.position.set(0,S.spineY-S.hipY,0); hips.add(spine);
+    const chest=mk('chest'); chest.position.set(0,S.chestY-S.spineY,0); spine.add(chest);
+    const head=mk('head'); head.position.set(0,S.neckY-S.chestY,0); chest.add(head);
+    const mkArm=(nm,fore,sx)=>{
+      const a=mk(nm); a.position.set(sx*S.armX0,S.shoulderY-S.chestY,0); chest.add(a);
+      const f=mk(fore); f.position.set(sx*(S.elbowX-S.armX0),0,0); a.add(f);
+    };
+    mkArm('armL','foreL',1); mkArm('armR','foreR',-1);
+    const mkLeg=(nm,shin,sx)=>{
+      const t=mk(nm); t.position.set(sx*S.legX,0,0); hips.add(t);
+      const s2=mk(shin); s2.position.set(0,S.kneeY-S.hipY,0); t.add(s2);
+    };
+    mkLeg('thighL','shinL',1); mkLeg('thighR','shinR',-1);
+    const skel=new THREE.Skeleton(BONE_NAMES.map(nm=>bone[nm]));
+    const sk=new THREE.SkinnedMesh(geo,src.material);
+    sk.frustumCulled=false; sk.castShadow=true; sk.receiveShadow=true;
+    sk.add(hips);
+    root.clear(); root.add(sk);
+    sk.updateMatrixWorld(true);
+    sk.bind(skel);
+    return {mesh:sk,bone,spec:S};
+  }
+
+  // ---------- 程序化骨架姿态：待机站姿 / 奔跑摆臂迈腿 / 跳跃团身蹬腿 / 落地屈膝 ----------
+  const AX=new THREE.Vector3(1,0,0), AZ=new THREE.Vector3(0,0,1);
+  const _qa=new THREE.Quaternion(), _qb=new THREE.Quaternion();
+  function armQuat(bone,side,lower,swing){          // 先把平举的手臂放下，再前后摆
+    _qa.setFromAxisAngle(AX,swing);
+    _qb.setFromAxisAngle(AZ,side>0?-lower:lower);
+    bone.quaternion.copy(_qa).multiply(_qb);
+  }
+  // p:{runK,airK,landK,phase,t,rising}
+  function posePuppet(ch,p){
+    const b=ch.bone; if(!b) return;
+    const rk=p.runK||0, ak=p.airK||0, lk=p.landK||0, t=p.t||0;
+    // —— 手臂：lower=从 T 姿势放下的角（0=平举，π/2=贴身）；swing>0 向后；bend=屈肘 ——
+    let lowL=1.28, lowR=1.28, swL=0.04+0.04*Math.sin(t*1.05), swR=0.04-0.04*Math.sin(t*1.05);
+    let elL=0.30+0.04*Math.sin(t*2.1), elR=0.30-0.04*Math.sin(t*2.1);
+    // —— 腿：F>0 大腿前摆；K>0 屈膝 ——
+    let FL=0.02, FR=-0.02, KL=0.06, KR=0.06;
+    // 躯干
+    let spX=0.015*Math.sin(t*2.1), chX=0.02*Math.sin(t*2.1+0.6), hdX=-0.02*Math.sin(t*2.1);
+    let spY=0, chY=0, hpY=0, hpZ=0, spZ=0;
+    if(rk>0.001){
+      const s=Math.sin(p.phase), s2=Math.sin(p.phase*2);
+      swL=lerp(swL,-0.34+0.92*s,rk);   swR=lerp(swR,-0.34-0.92*s,rk);
+      lowL=lerp(lowL,1.00,rk);         lowR=lerp(lowR,1.00,rk);
+      elL=lerp(elL,1.32+0.28*s,rk);    elR=lerp(elR,1.32-0.28*s,rk);
+      FL=lerp(FL,0.74*s+0.12,rk);      FR=lerp(FR,-0.74*s+0.12,rk);
+      KL=lerp(KL,0.16+1.20*Math.max(0,Math.sin(p.phase+2.30)),rk);
+      KR=lerp(KR,0.16+1.20*Math.max(0,Math.sin(p.phase+Math.PI+2.30)),rk);
+      spX=lerp(spX,0.17+0.03*s2,rk);   chX=lerp(chX,0.10+0.02*s2,rk);
+      hpY=0.10*s*rk;                   chY=-0.30*s*rk;  spY=-0.10*s*rk;
+      hpZ=0.05*s*rk;                   spZ=0.035*s*rk;
+      hdX=lerp(hdX,-0.12,rk);
+    }
+    if(ak>0.001){
+      const up=p.rising;
+      lowL=lerp(lowL,up?-0.38:0.62,ak);  lowR=lerp(lowR,up?-0.26:0.70,ak);
+      swL=lerp(swL,up?-0.40:-0.10,ak);   swR=lerp(swR,up?0.42:-0.10,ak);
+      elL=lerp(elL,up?0.30:0.55,ak);     elR=lerp(elR,up?0.40:0.55,ak);
+      FL=lerp(FL,up?0.92:-0.08,ak);      FR=lerp(FR,up?-0.42:0.42,ak);
+      KL=lerp(KL,up?1.20:0.55,ak);       KR=lerp(KR,up?0.38:0.78,ak);
+      spX=lerp(spX,up?-0.08:0.14,ak);    chX=lerp(chX,up?-0.05:0.08,ak);
+      hdX=lerp(hdX,up?0.05:-0.10,ak);
+    }
+    if(lk>0.001){
+      FL=lerp(FL,0.52,lk);  FR=lerp(FR,0.52,lk);
+      KL=lerp(KL,1.15,lk);  KR=lerp(KR,1.15,lk);
+      swL=lerp(swL,-0.55,lk); swR=lerp(swR,-0.55,lk);
+      elL=lerp(elL,0.75,lk);  elR=lerp(elR,0.75,lk);
+      spX=lerp(spX,0.30,lk);  chX=lerp(chX,0.16,lk);  hdX=lerp(hdX,-0.18,lk);
+    }
+    armQuat(b.armL,1,lowL,swL);  armQuat(b.armR,-1,lowR,swR);
+    b.foreL.rotation.set(0,-elL,0); b.foreR.rotation.set(0,elR,0);
+    b.thighL.rotation.set(-FL,0,0); b.thighR.rotation.set(-FR,0,0);
+    b.shinL.rotation.set(KL,0,0);   b.shinR.rotation.set(KR,0,0);
+    b.hips.rotation.set(0.02+0.03*rk,hpY,hpZ);
+    b.spine.rotation.set(spX,spY,spZ);
+    b.chest.rotation.set(chX,chY,0);
+    b.head.rotation.set(hdX,-chY*0.6,0);
+  }
+  A.posePuppet=posePuppet;   // 供卡片图生成/测试直接摆姿态
+
+  // 每个角色是一个独立 GLB：1 米高、脚底 y=0、正面朝 +Z；现场生成蒙皮骨架驱动动作
   async function assemble(info){
     const g=await A.loader.loadAsync(CHAR_BASE+info.file);
     const root=g.scene;
@@ -34,6 +182,13 @@
     const holder=new THREE.Group();
     facing.add(root); holder.add(facing);
     holder.position.set(0,0,20);
+    const puppet=buildPuppet(root,info.id);
+    if(puppet){
+      let cur='';
+      const play=nm=>{cur=nm;};
+      play('Idle');
+      return {holder,facing,root,puppet,bone:puppet.bone,mixer:{update(){}},actions:{},play,info,get current(){return cur;}};
+    }
     root.traverse(o=>{ if(o.isMesh){ o.frustumCulled=false; o.castShadow=true; o.receiveShadow=true; } });
     const mixer=new THREE.AnimationMixer(root);
     const actions={};
@@ -122,29 +277,33 @@
     });
     const ch=A.chars[selected];
     if(ch){
-      // 模型是无骨骼静态雕塑，内置 Idle/Jump 只是根节点微幅 TRS；这里用整体挤压拉伸/腾空/摇摆做出看得见的动作
+      // 蒙皮骨架驱动：待机站姿（呼吸/轻摇）+ 点击「跳跃预览」的 起跳蹬伸→腾空团身→落地屈膝
       const tm=Number.isFinite(t)?t:0;
-      let hop=0, stretch=0, jumpP=0;
+      let hop=0, stretch=0, airK=0, landK=0, rising=false;
       if(A._jumpTimer>0){
         A._jumpTimer-=dt;
-        jumpP=clamp01(1-Math.max(0,A._jumpTimer)/0.9);
-        hop=Math.sin(Math.PI*jumpP)*4.8;                                   // 腾空（约 14% 身高）
-        stretch=jumpP<0.14?jumpP/0.14*0.07
-          :jumpP<0.72?0.08*Math.sin(Math.PI*(jumpP-0.14)/0.58)
-          :-0.13*Math.sin(Math.PI*(jumpP-0.72)/0.28);                     // 起跳拉伸 → 落地压缩
+        const jp=clamp01(1-Math.max(0,A._jumpTimer)/0.9);
+        hop=Math.sin(Math.PI*jp)*4.8;                              // 腾空（约 14% 身高）
+        stretch=jp<0.14?jp/0.14*0.06
+          :jp<0.74?0.05*Math.sin(Math.PI*(jp-0.14)/0.60)
+          :-0.11*Math.sin(Math.PI*(jp-0.74)/0.26);                 // 起跳拉升 → 落地压缩
+        if(jp<0.80){ airK=Math.min(1,Math.sin(Math.PI*Math.min(1,jp/0.80))*2.4); rising=jp<0.40; }
+        if(A._jumpTimer<=0) ch._land=1;                            // 落地冲击（供屈膝缓冲）
         ch.play('Jump');
       } else {
         const br=Math.sin(tm*2.1);
-        stretch=br*0.028;                                                  // 待机呼吸
-        hop=0.6*(0.5-0.5*Math.cos(tm*2.1));                                // 轻微上下浮动
+        stretch=br*0.022;                                          // 待机呼吸
+        hop=0.5*(0.5-0.5*Math.cos(tm*2.1));                        // 轻微上下浮动
+        if(ch._land>0){ ch._land=Math.max(0,ch._land-dt/0.26); landK=ch._land*ch._land; }
         ch.play('Idle');
       }
       ch.mixer.update(dt);
-      const sway=A._jumpTimer>0?0:Math.sin(tm*1.05)*0.055;                 // 待机左右轻摇
-      const pitch=A._jumpTimer>0?0:Math.sin(tm*0.82+0.6)*0.03;
+      const sway=A._jumpTimer>0?0:Math.sin(tm*1.05)*0.035;         // 待机左右轻摇
+      const pitch=A._jumpTimer>0?0:Math.sin(tm*0.82+0.6)*0.02;
       ch.holder.position.set(0,hop,20);
       ch.holder.scale.set(CHAR_H*(1-stretch*0.5),CHAR_H*(1+stretch),CHAR_H*(1-stretch*0.5));
       ch.holder.rotation.set(pitch,0,sway);
+      posePuppet(ch,{runK:0,airK,landK,phase:0,t:tm,rising});
     }
     r.render(sc,cam);
     r.setScissorTest(false);
@@ -324,7 +483,7 @@
     }
     const ex=st.level.exit;
     put('flag',ex.x,WY(ex.y)-2,14,38,58,0,0,0xffd0a0);
-    // 主角：四个 GLB 角色共享统一 1 米身高 / 朝向；除内置 Idle/Jump 外叠加程序化跑跳动作
+    // 主角：四个 GLB 角色共享统一 1 米身高 / 朝向；蒙皮骨架驱动迈腿摆臂的跑/跳/落地动作
     const sel=opt.selectedChar||0, ch=A.chars[sel];
     for(let i=0;i<A.chars.length;i++) A.chars[i].holder.visible=(i===sel);
     const pl=st.player, px=pl.x+pl.w/2, py=WY(pl.y+pl.h);
@@ -334,39 +493,33 @@
       const dir=(pl.facing||0)>=0?1:-1;
       ch.play(airborne?'Jump':'Idle');
       ch.mixer.update(dtA);
-      // 静态雕塑无骨骼：用前倾 + 弹跳 + 蹬地摇摆 + 挤压拉伸，让跑/跳/落地有可见的动作读感
-      const an=ch.anim||(ch.anim={phase:0,runK:0,land:0,wasAir:false});
+      const an=ch.anim||(ch.anim={phase:0,runK:0,airK:0,land:0,wasAir:false});
       if(airborne) an.wasAir=true;
       else if(an.wasAir){ an.wasAir=false; an.land=1; }
-      an.land=Math.max(0,an.land-dtA/0.24);
+      an.land=Math.max(0,an.land-dtA/0.26);
       an.runK+=(((moving&&!airborne)?1:0)-an.runK)*Math.min(1,dtA*14);
+      an.airK+=((airborne?1:0)-an.airK)*Math.min(1,dtA*16);
       if(moving&&!airborne) an.phase+=dtA*(9.8+Math.min(5,speed*0.012));
-      const ph=an.phase, mk=an.runK;
-      let rz=0, ry=0, sx=1, sy=1, dy=0;
+      const ph=an.phase, mk=an.runK, landK=an.land*an.land;
+      let sx=1, sy=1, dy=0;
       const br=Math.sin(tm*2.2);
-      dy+=br*1.0; sy+=br*0.016; sx-=br*0.008;                     // 待机呼吸起伏
+      dy+=br*0.9; sy+=br*0.014; sx-=br*0.007;                    // 待机呼吸起伏
       if(mk>0.01&&!airborne){
-        dy+=Math.abs(Math.sin(ph))*7.6*mk;                        // 跑步弹跳
-        rz+=-dir*(0.20+0.05*Math.abs(Math.sin(ph)))*mk;           // 朝行进方向前倾
-        rz+=Math.sin(ph*2)*0.06*mk;                               // 蹬地前后摆
-        ry+=Math.sin(ph)*0.22*mk;                                 // 躯干左右扭
+        dy+=Math.abs(Math.sin(ph))*5.0*mk;                       // 跑步腾空弹跳（配合迈腿蹬地）
         const sq=Math.sin(ph*2);
-        sy+=sq*0.07*mk; sx-=sq*0.042*mk;                          // 触地压缩 / 腾起拉伸
+        sy+=sq*0.05*mk; sx-=sq*0.03*mk;
       }
       if(airborne){
         const rising=(pl.vy||0)<0;
-        sy*=rising?1.12:1.04; sx*=rising?0.93:0.975;
-        rz+=-dir*(rising?0.075:0.035);
-        dy+=rising?2.4:0;
+        sy*=rising?1.07:1.02; sx*=rising?0.96:0.985;
+        dy+=rising?1.8:0;
       }
-      if(an.land>0){
-        const l=an.land*an.land;
-        sy*=1-0.17*l; sx*=1+0.11*l; dy-=1.2*l;                    // 落地压缩回弹
-      }
+      if(landK>0){ sy*=1-0.12*landK; sx*=1+0.08*landK; dy-=1.0*landK; }
       ch.facing.rotation.y=dir>0?Math.PI/2:-Math.PI/2;
       ch.holder.position.set(px,py+dy,20);
       ch.holder.scale.set(64*sx,64*sy,64*sx);
-      ch.holder.rotation.set(0,ry,rz);
+      ch.holder.rotation.set(0,0,0);
+      posePuppet(ch,{runK:mk,airK:an.airK,landK,phase:ph,t:tm,rising:(pl.vy||0)<0});
     }
     r.render(sc,gameCam);
     return true;

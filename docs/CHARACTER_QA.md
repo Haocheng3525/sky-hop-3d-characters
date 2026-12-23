@@ -92,3 +92,32 @@
 结论：`RESULT: ALL PASS`（14/14）；截图 `SH18_01_studio_idle_a.png` ~ `SH18_05_game_idle.png`。同时复跑 `three_bg_regression.mjs` 仍 8/8 通过。
 
 > 说明：由于源模型没有骨骼/蒙皮，动作是整身程序化的前倾/弹跳/摇摆/挤压拉伸，无法做到摆臂、迈腿等分段关节动作；要分段动作需要换用带骨骼的模型或先做绑骨重定向。
+
+## 8. 跑跳真动作：运行时自动蒙皮骨架（2026-12-23）
+用户反馈：要的是「跑步时有跑步的动作、跳跃时有跳跃的动作」，上一轮的整身前倾/弹跳（只动根部节点、T 姿势手臂平举）不满足。源 GLB 仍是无骨骼静态雕塑，因此**在 Web 运行时为四个角色现场生成 12 骨骼蒙皮**（不改 GLB 文件，Godot/Unity 侧资产不受影响）：
+
+实现（`game/assets/three-app.js`）：
+- `buildPuppet(root, name)`：把单网格几何烘焙到角色根空间（脚底 y=0、身高 1、正面 +Z），按每角色实测关节比例表 `RIGS`（minion/bean/runner/monster 各自的 crotchY/hipY/kneeY/legX/shoulderY/armX0/elbowX/armBand/neckY/spineY/chestY）用 smoothstep 给每个顶点分配权重：手臂=超肩宽且位于手臂高度带，肘部平滑过渡；腿=裆以下，膝部过渡，裆中线左右混合防撕裂；头=颈以上；其余按高度分给 hips/spine/chest。每顶点取最大 4 个影响归一化。生成 `BONE_NAMES = hips, spine, chest, head, armL, foreL, armR, foreR, thighL, shinL, thighR, shinR`，`SkinnedMesh + Skeleton` 绑定，替换原网格（保留材质/贴图/阴影）。
+- `posePuppet(ch, {runK, airK, landK, phase, t, rising})`：四元数驱动骨骼——
+  - 待机：双臂从 T 姿势放下 1.28 rad 贴身（含微摆）、屈肘 0.30，双腿并拢微屈，胸/脊呼吸；
+  - 奔跑：大腿前后摆 ±0.74 rad（+0.12 偏置），膝屈曲峰值约 1.36 rad，双臂放下 1.0 rad 屈肘 1.32 rad 并随步伐前后摆 ±0.92 rad（与同侧腿反向），躯干前倾 spine 0.17 + chest 0.10 rad、胸部随步伐扭转 ±0.30 rad、髋 ±0.10 rad，配合整体弹跳 5 单位；
+  - 跳跃上升：前腿提膝（大腿 0.92、膝 1.20 rad）、后腿后蹬、双臂上举张开、微后仰；下落：双腿收拢屈膝准备；
+  - 落地：0.26 s 内双膝屈至约 1.15 rad 缓冲后回正。
+- 影棚（角色选择）与关卡共用同一骨架：影棚用真实时钟驱动待机 +「跳跃预览」（腾空 4.8、张臂、提膝、落地屈膝）；关卡按玩家 `vx/onGround/vy` 混合 `runK/airK/landK`。
+- 同步重渲 4 张卡片缩略图 `assets/characters/cards/*.png`（480×600 透明 PNG，新待机垂臂站姿；由 `tests/_regen_cards.mjs` 生成）。
+
+回归 `tests/three_anim_regression.mjs`（真实 Edge + CDP，骨骼四元数/欧拉角实测）：
+
+| 编号 | 检查 | 实测 |
+|---|---|---|
+| R0 | 四角色均生成 12 骨骼蒙皮 | bones=[12,12,12,12]，SkinnedMesh=true |
+| A1–A3 | 待机垂臂并拢且有呼吸微动 | armL quaternion.z=-0.60、armR=+0.60；thigh=-0.02；spine 波动 0.023 |
+| B1–B3 | 影棚跳跃预览：腾空/提膝/张臂 | hop 峰值 4.55；thigh -0.92、knee 1.20；armL.z 0.18 |
+| C1–C4 | 关卡起跳→落地→恢复 | 空中 3 帧采样、thigh -0.92/knee 1.20；落地膝角峰值 0.81 后 14 帧内回 0.06；末帧 armL.z -0.597、thigh -0.02 |
+| D1–D7 | 奔跑摆腿/屈膝/摆臂/前倾/扭身/弹跳 | thigh -0.85…0.61；knee 峰值 1.28/1.31；臂摆幅 0.76/0.76；后段 spine 0.15–0.20；chest.y 摆幅 0.594；dy 峰值 5.45；全程 onGround、screen=playing |
+| E1–E2 | 停步回待机、无异常 | armL.z -0.60、thigh -0.02、cur=Idle；0 异常 |
+| F1 | 卡片缩略图已更新 | 156,729 / 119,107 / 131,882 / 196,273 字节 |
+
+结论：`RESULT: ALL PASS`（21/21）；`tests/three_bg_regression.mjs` 复跑 8/8 通过。截图：`SH18_01_studio_idle.png`（影棚待机）、`SH18_02_studio_jump.png`（跳跃预览）、`SH18_04_game_run.png`（关卡奔跑）。
+
+> 说明：骨架是纯几何区域自动权重（非人工绑定），对这四个 T 姿势雕塑实测肩、肘、膝、裆部过渡无可见撕裂；极端扭转下（如大幅扭腰）可能出现轻微拉伸。

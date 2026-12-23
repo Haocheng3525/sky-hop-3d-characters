@@ -1,7 +1,7 @@
-// SH-18 回归：角色待机/奔跑/跳跃必须有可见动作（姿态随状态变化，不再是直挺挺站着）
+// SH-18 回归：角色蒙皮骨架 + 真动作（待机垂臂、奔跑摆臂迈腿屈膝、跳跃团身、落地屈膝）
 // 执行：node tests/three_anim_regression.mjs
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '..');
 const evDir = join(root, 'tests', 'evidence');
 mkdirSync(evDir, { recursive: true });
-const HTTP_PORT = 8774, PORT = 9534;
+const HTTP_PORT = 8780, PORT = 9540;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const srv = spawn('python', ['-m', 'http.server', String(HTTP_PORT), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
 await sleep(700);
@@ -45,82 +45,121 @@ async function shot(name) { const r = await send('Page.captureScreenshot', { for
 const keyEv = (type, code, key, vk) => send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk });
 let fails = 0;
 const check = (name, ok, detail) => { if (!ok) fails++; console.log((ok ? '[PASS] ' : '[FAIL] ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); };
-const r3 = v => +v.toFixed(3);
-// 采当前选中角色的姿态（影棚 or 关卡都适用）
-const samplePose = async () => JSON.parse(await evalJs(`(function(){
-  const ch=ThreeApp.chars[ThreeApp._selected||0]; if(!ch) return '{}';
-  const h=ch.holder;
-  const inGame = typeof screen!=='undefined' && screen!=='select';
-  let dy=0;
-  if(inGame){ const pl=state.player; dy=h.position.y-(540-(pl.y+pl.h)); }
-  return JSON.stringify({ rz:h.rotation.z, ry:h.rotation.y, sy:h.scale.y, sx:h.scale.x, y:h.position.y, dy,
-    onGround: inGame?state.player.onGround:true, x: inGame?state.player.x:0, vx: inGame?state.player.vx:0, vy: inGame?state.player.vy:0,
-    footY: inGame?state.player.y:0, cur:ch.current, err: window.__renderErr?String(window.__renderErr):null });
-})()`));
-async function sampleSeries(n, gap) { const out = []; for (let i = 0; i < n; i++) { out.push(await samplePose()); await sleep(gap); } return out; }
-const rng = (arr, f) => +(Math.max(...arr.map(f)) - Math.min(...arr.map(f))).toFixed(3);
+const r2 = v => +(+v).toFixed(2);
+const minOf = (a, f) => Math.min(...a.map(f)), maxOf = (a, f) => Math.max(...a.map(f));
+const rangeOf = (a, f) => +(maxOf(a, f) - minOf(a, f)).toFixed(3);
 
 await send('Runtime.enable'); await send('Page.enable');
 await sleep(900);
-for (let i = 0; i < 120; i++) { const ok = await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady)`); if (ok === true) break; await sleep(250); }
+for (let i = 0; i < 120; i++) {
+  const ok = await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady)`);
+  if (ok === true) break;
+  await sleep(250);
+}
+const rig = JSON.parse(await evalJs(`(function(){ try{
+  const cs=ThreeApp.chars;
+  return JSON.stringify({ n: cs.length, bones: cs.map(c=>c.bone?Object.keys(c.bone).length:0),
+    has: cs.every(c=>c.bone&&c.bone.hips&&c.bone.armL&&c.bone.foreL&&c.bone.armR&&c.bone.foreR&&c.bone.thighL&&c.bone.shinL&&c.bone.thighR&&c.bone.shinR&&c.bone.head&&c.bone.spine&&c.bone.chest),
+    skinned: cs.every(c=>{ let sk=false; c.root.traverse(o=>{ if(o.isSkinnedMesh) sk=true; }); return sk; }) });
+}catch(e){ return JSON.stringify({err:String(e)}); } })()`));
+check('R0 四个角色均生成 12 骨骼蒙皮（SkinnedMesh + 关节齐全）', rig.n === 4 && rig.has && rig.skinned && rig.bones.every(b => b === 12), rig);
 
-// A. 影棚待机：持续呼吸 + 轻摇（数值随时间变化，不是冻结）
-await evalJs('openCharSelect()');
-await sleep(500);
-const stA = await sampleSeries(14, 70);
-await shot('SH18_01_studio_idle_a.png');
-check('A1 影棚待机姿态在动（scale.y 呼吸变化）', rng(stA, p => p.sy) > 0.5, { syMin: r3(Math.min(...stA.map(p => p.sy))), syMax: r3(Math.max(...stA.map(p => p.sy))) });
-check('A2 影棚待机左右轻摇（rotation.z 变化）', rng(stA, p => p.rz) > 0.02, { rzMin: r3(Math.min(...stA.map(p => p.rz))), rzMax: r3(Math.max(...stA.map(p => p.rz))) });
-check('A3 影棚无渲染异常', stA.every(p => p.err === null), stA.find(p => p.err) || null);
+const samplePose = async () => JSON.parse(await evalJs(`(function(){
+  const ch=ThreeApp.chars[ThreeApp._selected||0]; const b=ch.bone; const h=ch.holder;
+  const inGame = typeof screen!=='undefined' && screen!=='select';
+  let dy=0;
+  if(inGame){ const pl=state.player; dy=h.position.y-(540-(pl.y+pl.h)); }
+  return JSON.stringify({ cur:ch.current, hop:+h.position.y.toFixed(2), dy:+dy.toFixed(2),
+    thL:+b.thighL.rotation.x.toFixed(3), thR:+b.thighR.rotation.x.toFixed(3),
+    shL:+b.shinL.rotation.x.toFixed(3), shR:+b.shinR.rotation.x.toFixed(3),
+    aLx:+b.armL.quaternion.x.toFixed(3), aLz:+b.armL.quaternion.z.toFixed(3),
+    aRx:+b.armR.quaternion.x.toFixed(3), aRz:+b.armR.quaternion.z.toFixed(3),
+    sp:+b.spine.rotation.x.toFixed(3), chY:+b.chest.rotation.y.toFixed(3),
+    onGround: inGame?state.player.onGround:true, x: inGame?state.player.x:0 });
+})()`));
+async function series(n, gap) { const out = []; for (let i = 0; i < n; i++) { out.push(await samplePose()); await sleep(gap); } return out; }
 
-// B. 影棚跳跃预览：腾空 + 拉伸 + 落地压缩
+// A. 影棚待机：手臂自然垂下 + 站立微动（不再是 T 姿势僵直）
+await evalJs('openCharSelect()'); await sleep(500);
+const stA = await series(14, 70);
+await shot('SH18_01_studio_idle.png');
+check('A1 待机双臂自然垂下（armL quaternion.z < -0.45，非 T 姿势）', stA.every(p => p.aLz < -0.45) && stA.every(p => p.aRz > 0.45), { aLz: r2(stA[0].aLz), aRz: r2(stA[0].aRz) });
+check('A2 待机双腿并拢站立（|thigh| < 0.1）', stA.every(p => Math.abs(p.thL) < 0.1 && Math.abs(p.thR) < 0.1), { thL: r2(stA[0].thL) });
+check('A3 待机有呼吸/轻摆微动（臂摆或脊柱角度随时间变化）', rangeOf(stA, p => p.aLx) > 0.015 || rangeOf(stA, p => p.sp) > 0.02, { aLxRange: rangeOf(stA, p => p.aLx), spRange: rangeOf(stA, p => p.sp) });
+
+// B. 影棚跳跃预览：腾空 + 提膝屈腿 + 张臂
 await evalJs(`document.getElementById('selJump').click()`);
-const stB = await sampleSeries(18, 55);
-await shot('SH18_02_studio_jump.png');
-check('B1 点击跳跃预览后明显腾空（y 峰值 > 2.5）', Math.max(...stB.map(p => p.y)) > 2.5, { yMax: r3(Math.max(...stB.map(p => p.y))) });
-check('B2 跳跃中有挤压拉伸（scale.y 幅度 > 1.5）', rng(stB, p => p.sy) > 1.5, { syMin: r3(Math.min(...stB.map(p => p.sy))), syMax: r3(Math.max(...stB.map(p => p.sy))) });
+let stB = [], shotAir = false;
+for (let i = 0; i < 18; i++) {
+  const p = await samplePose(); stB.push(p);
+  if (!shotAir && p.cur === 'Jump' && p.thL < -0.6 && p.hop > 1.5) { shotAir = true; await shot('SH18_02_studio_jump.png'); }
+  await sleep(45);
+}
+const jumpB = stB.filter(p => p.cur === 'Jump');
+check('B1 跳跃预览有腾空（hop 峰值 > 2.5）', jumpB.length > 0 && maxOf(jumpB, p => p.hop) > 2.5, { hopMax: r2(maxOf(stB, p => p.hop)), frames: jumpB.length });
+check('B2 腾空时单腿提膝（thigh < -0.5 且 knee > 0.7）', jumpB.some(p => p.thL < -0.5 && p.shL > 0.7), { thLMin: r2(minOf(stB, p => p.thL)), shLMax: r2(maxOf(stB, p => p.shL)) });
+check('B3 起跳时双臂上举张开（armL quaternion.z > -0.1）', jumpB.some(p => p.aLz > -0.1), { aLzMax: r2(maxOf(stB, p => p.aLz)) });
 await sleep(900);
 
-// C. 进入关卡，原地跳：离地拉伸 → 落地压缩
-await evalJs(`document.getElementById('selPlay').onclick()`);
-await sleep(500);
-await keyEv('keyDown', 'Space', ' ', 32); await sleep(60); await keyEv('keyUp', 'Space', ' ', 32);
-const stC = await sampleSeries(22, 45);
-await shot('SH18_03_game_jump.png');
+// C. 关卡内起跳：离地团身 → 落地屈膝缓冲 → 恢复站立
+await evalJs(`document.getElementById('selPlay').onclick()`); await sleep(500);
+// 页面内逐帧记录（CDP 轮询会漏掉落地那一两帧）
+await evalJs(`window.__rec=[];(function rec(){ try{ const ch=ThreeApp.chars[selectedChar];
+  window.__rec.push([state.player.onGround?1:0, +ch.bone.shinL.rotation.x.toFixed(3), +ch.bone.thighL.rotation.x.toFixed(3)]);
+  if(window.__rec.length>900) window.__rec.shift(); }catch(e){} requestAnimationFrame(rec); })()`);
+await keyEv('keyDown', 'Space', ' ', 32); await sleep(150); await keyEv('keyUp', 'Space', ' ', 32);
+const stC = [];
+for (let i = 0; i < 20; i++) { const p = await samplePose(); stC.push(p); if (i === 2) await shot('SH18_03_game_jump.png'); await sleep(40); }
 const airC = stC.filter(p => !p.onGround);
-check('C1 关卡内跳跃成功离地', airC.length >= 3, { airFrames: airC.length });
-check('C2 起跳时身体拉伸（scale.y/64 > 1.05）', airC.length > 0 && Math.max(...airC.map(p => p.sy)) / 64 > 1.05, { syMax: r3(Math.max(...airC.map(p => p.sy)) / 64) });
-await sleep(700);
-const stC2 = await sampleSeries(10, 45);
-const minSyAfter = Math.min(...stC2.map(p => p.sy)) / 64;
-check('C3 落地后姿态回到常态（无卡死变形）', stC2.every(p => p.onGround) && minSyAfter > 0.9 && minSyAfter <= 1.06, { syMin: r3(minSyAfter) });
+check('C1 关卡内跳跃离地（空中采样 ≥3 帧）', airC.length >= 3, { airFrames: airC.length });
+check('C2 空中动作：屈髋提膝（thigh < -0.5, knee > 0.6）', airC.some(p => p.thL < -0.5 && p.shL > 0.6), { airThLMin: r2(airC.length ? minOf(airC, p => p.thL) : 0), airShLMax: r2(airC.length ? maxOf(airC, p => p.shL) : 0) });
+const recC = JSON.parse(await evalJs('JSON.stringify(window.__rec)'));
+const landIdx = recC.findIndex((r, i) => i > 0 && r[0] === 1 && recC[i - 1][0] === 0);
+const afterLandRec = landIdx >= 0 ? recC.slice(landIdx, landIdx + 14) : [];
+const landShMax = afterLandRec.length ? Math.max(...afterLandRec.map(r => r[1])) : 0;
+check('C3 落地屈膝缓冲（落地瞬间 knee 峰值 > 0.5 后回正）', afterLandRec.length > 0 && landShMax > 0.5 && afterLandRec[afterLandRec.length - 1][1] < 0.45, { landShMax: r2(landShMax), landFrames: afterLandRec.length, tailSh: afterLandRec.length ? afterLandRec[afterLandRec.length - 1][1] : null });
+const lastC = stC[stC.length - 1];
+check('C4 落地后恢复站立（双臂垂放、双腿近直立）', lastC && lastC.onGround && Math.abs(lastC.thL) < 0.15 && lastC.aLz < -0.45, { last: lastC || null });
+await sleep(500);
 
-// D. 奔跑：前倾 + 弹跳 + 扭身（重启本关回到平台起点再跑）
-await evalJs('restartLevel()');
-await sleep(400);
-const startX = await evalJs('+state.player.x.toFixed(1)');
+// D. 奔跑：原地钉住 x（防掉台）按住右键，检测 摆腿/屈膝/摆臂/前倾/躯干扭转/弹跳
+await evalJs('restartLevel()'); await sleep(450);
+await evalJs(`window.__pin=150;(function pin(){ if(window.__pin){ try{ if(state.player.x>window.__pin) state.player.x=window.__pin; }catch(e){} requestAnimationFrame(pin); } })()`);
 await keyEv('keyDown', 'ArrowRight', 'ArrowRight', 39);
-const stD = [];
+const stD = []; let shotD = false;
 for (let i = 0; i < 16; i++) {
   const p = await samplePose(); stD.push(p);
-  if ((p.x - startX) >= 90 || !p.onGround) break;
-  await sleep(22);
+  if (!shotD && i >= 3 && p.thL < -0.45 && p.sp > 0.1) { shotD = true; await shot('SH18_04_game_run.png'); }
+  await sleep(35);
 }
 await keyEv('keyUp', 'ArrowRight', 'ArrowRight', 39);
-await shot('SH18_04_game_run.png');
-const groundD = stD.filter(p => p.onGround);
-check('D1 奔跑时朝行进方向前倾（rotation.z < -0.12）', groundD.some(p => p.rz < -0.12), { rzMin: r3(Math.min(...stD.map(p => p.rz))) });
-check('D2 奔跑时有弹跳起伏（dy 峰值 > 4）', Math.max(...stD.map(p => p.dy)) > 4, { dyMax: r3(Math.max(...stD.map(p => p.dy))) });
-check('D3 奔跑时躯干左右扭动（|rotation.y| 峰值 > 0.08）', Math.max(...stD.map(p => Math.abs(p.ry))) > 0.08, { ryAbsMax: r3(Math.max(...stD.map(p => Math.abs(p.ry)))) });
-check('D4 奔跑全程留在平台上且仍在游戏中（测试有效）', stD.every(p => p.onGround) && (await evalJs('screen')) === 'playing', { xs: stD.map(p => Math.round(p.x)), x: await evalJs('+state.player.x.toFixed(1)'), screen: await evalJs('screen') });
+const stPlay = await evalJs('screen');
+await evalJs('window.__pin=0');
+check('D1 奔跑中双腿交替摆腿（thigh 最小 < -0.45，最大 > 0.35）', minOf(stD, p => p.thL) < -0.45 && maxOf(stD, p => p.thL) > 0.35, { thLMin: r2(minOf(stD, p => p.thL)), thLMax: r2(maxOf(stD, p => p.thL)) });
+check('D2 奔跑中屈膝（knee 峰值 > 0.75）', maxOf(stD, p => p.shL) > 0.75 || maxOf(stD, p => p.shR) > 0.75, { shLMax: r2(maxOf(stD, p => p.shL)), shRMax: r2(maxOf(stD, p => p.shR)) });
+check('D3 奔跑中双臂前后摆动（armL/armR 前后分量摆幅 > 0.25）', rangeOf(stD, p => p.aLx) > 0.25 || rangeOf(stD, p => p.aRx) > 0.25, { aLxRange: rangeOf(stD, p => p.aLx), aRxRange: rangeOf(stD, p => p.aRx) });
+const stD2 = stD.slice(Math.floor(stD.length / 2));
+check('D4 奔跑中身体前倾（后半段 spine.rotation.x 均 > 0.10）', stD2.every(p => p.sp > 0.10), { spMin: r2(minOf(stD2, p => p.sp)), spMax: r2(maxOf(stD2, p => p.sp)) });
+check('D5 奔跑中躯干随步伐扭转（chest.rotation.y 摆幅 > 0.3）', rangeOf(stD, p => p.chY) > 0.3, { chYRange: rangeOf(stD, p => p.chY) });
+check('D6 奔跑有腾空弹跳（holder 起伏 > 2.0）', maxOf(stD, p => p.dy) > 2.0, { dyMax: r2(maxOf(stD, p => p.dy)) });
+check('D7 奔跑测试有效（全程在地面且仍在 playing）', stD.every(p => p.onGround) && stPlay === 'playing', { x: stD.length ? r2(stD[stD.length - 1].x) : null, screen: stPlay });
 
-// E. 待机时也有呼吸/微动，不是完全静止
-await evalJs('restartLevel()');
+// E. 停下后回到待机站姿
 await sleep(500);
-const stE = await sampleSeries(12, 60);
-check('E1 关卡内待机仍有呼吸微动', rng(stE, p => p.sy) / 64 > 0.004 || rng(stE, p => p.dy) > 0.3, { syRange: r3(rng(stE, p => p.sy) / 64), dyRange: r3(rng(stE, p => p.dy)) });
+const stE = await series(6, 60);
+check('E1 停步后回到自然站姿（臂垂放、腿近直立）', stE.every(p => p.aLz < -0.45 && Math.abs(p.thL) < 0.15 && p.cur === 'Idle'), { aLz: r2(stE[0].aLz), thL: r2(stE[0].thL) });
 check('E2 全流程无页面异常', exceptions.length === 0, exceptions.slice(0, 3));
-await shot('SH18_05_game_idle.png');
+
+// F. 卡片缩略图已更新（480x600 透明 PNG，体积明显大于旧 T 姿势图）
+const cardInfo = {};
+let cardOk = true;
+for (const n of ['minion', 'bean', 'runner', 'monster']) {
+  const p = join(root, 'assets', 'characters', 'cards', `${n}.png`);
+  const ok = existsSync(p) && statSync(p).size > 60000;
+  cardInfo[n] = existsSync(p) ? statSync(p).size : 0;
+  if (!ok) cardOk = false;
+}
+check('F1 四张角色卡片缩略图已更新（垂臂站姿，>60KB）', cardOk, cardInfo);
 
 console.log(fails === 0 ? 'RESULT: ALL PASS' : `RESULT: ${fails} FAILED`);
 ws.close(); edge.kill(); srv.kill(); await sleep(400);
