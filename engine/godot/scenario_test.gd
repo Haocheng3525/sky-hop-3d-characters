@@ -29,10 +29,21 @@ func _initialize() -> void:
 	sc.step(0.2)
 	sc.set_move(0.0)
 	results.append({"action": "move", "status": sc.get_status()})
-	# 断言
+
+	# 背景对象断言：云 >= 10、流星 >= 3、星空存在；推进时间验证动画
+	var bg0: Dictionary = sc.get_background_status()
+	sc.step_background(0.5)
+	var bg1: Dictionary = sc.get_background_status()
+	results.append({"action": "background", "status": bg0, "after_step": bg1})
+
+	# 角色断言
 	var ok := true
 	for r in results:
+		if not r.has("status"):
+			continue
 		var st1: Dictionary = r["status"]
+		if not st1.has("instance_ok"):
+			continue
 		if not bool(st1.get("instance_ok", false)):
 			ok = false
 	if bool(air.get("on_ground", true)):
@@ -42,12 +53,28 @@ func _initialize() -> void:
 	if int(land.get("jump_count", 0)) < 1:
 		ok = false
 	for r in results:
+		if not r.has("status"):
+			continue
 		var s2: Dictionary = r["status"]
-		if s2.get("animation", "") == "":
+		if s2.has("animation") and s2.get("animation", "") == "":
 			ok = false
+	# 背景断言
+	if int(bg0.get("cloud_count", 0)) < 10:
+		ok = false
+	if int(bg0.get("meteor_count", 0)) < 3:
+		ok = false
+	if not bool(bg0.get("starfield_present", false)):
+		ok = false
+	if not bool(bg0.get("clouds_root_present", false)):
+		ok = false
+	if str(bg0.get("first_cloud", "")) == str(bg1.get("first_cloud", "")):
+		ok = false
+	if float(bg1.get("background_time", 0.0)) <= float(bg0.get("background_time", 0.0)):
+		ok = false
 	var out := {"ok": ok, "results": results}
 	var f := FileAccess.open("res://scenario_report.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify(out, "  "))
 	f.close()
 	print("SCENARIO_PASS=", ok)
+	print("BACKGROUND=", JSON.stringify(bg0), " -> ", JSON.stringify(bg1))
 	quit(0 if ok else 1)

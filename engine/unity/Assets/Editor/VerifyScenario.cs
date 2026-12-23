@@ -43,6 +43,30 @@ public static class VerifyScenario
         switcher.SetMove(0f);
         results.Add("{\"action\":\"move\",\"state\":\"" + switcher.GetState() + "\"}");
 
+        // Background assertions: >=10 clouds, >=3 meteors, starfield present, animation advances
+        var bg = UnityEngine.Object.FindFirstObjectByType<BackgroundAnimator>();
+        var cloudsGo = GameObject.Find("Clouds");
+        var meteorsGo = GameObject.Find("Meteors");
+        var starfieldGo = GameObject.Find("Starfield");
+        if (bg == null || cloudsGo == null || meteorsGo == null || starfieldGo == null
+            || starfieldGo.GetComponent<MeshRenderer>() == null)
+        {
+            ok = false;
+            results.Add("{\"action\":\"background\",\"error\":\"missing background root\"}");
+        }
+        else
+        {
+            string bg0 = bg.GetBackgroundState();
+            bg.Step(0.5f);
+            string bg1 = bg.GetBackgroundState();
+            results.Add("{\"action\":\"background\",\"before\":\"" + Esc(bg0) + "\",\"after\":\"" + Esc(bg1) + "\"}");
+            if (bg.clouds == null || bg.clouds.Length < 10) ok = false;
+            if (bg.meteors == null || bg.meteors.Length < 3) ok = false;
+            if (bg0 == bg1) ok = false;
+            if (cloudsGo.transform.childCount < 10) ok = false;
+            if (meteorsGo.transform.childCount < 3) ok = false;
+        }
+
         var outPath = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "scenario_report.json");
         var sb = new StringBuilder();
         sb.Append("{\"pass\":").Append(ok ? "true" : "false").Append(",\"results\":[\n");
@@ -50,5 +74,10 @@ public static class VerifyScenario
         sb.Append("\n]}");
         File.WriteAllText(outPath, sb.ToString());
         Debug.Log("[SCENARIO] PASS=" + ok + " report=" + outPath);
+    }
+
+    private static string Esc(string s)
+    {
+        return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
     }
 }

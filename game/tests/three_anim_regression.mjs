@@ -62,7 +62,7 @@ const rig = JSON.parse(await evalJs(`(function(){ try{
     has: cs.every(c=>c.bone&&c.bone.hips&&c.bone.armL&&c.bone.foreL&&c.bone.armR&&c.bone.foreR&&c.bone.thighL&&c.bone.shinL&&c.bone.thighR&&c.bone.shinR&&c.bone.head&&c.bone.spine&&c.bone.chest),
     skinned: cs.every(c=>{ let sk=false; c.root.traverse(o=>{ if(o.isSkinnedMesh) sk=true; }); return sk; }) });
 }catch(e){ return JSON.stringify({err:String(e)}); } })()`));
-check('R0 四个角色均生成 12 骨骼蒙皮（SkinnedMesh + 关节齐全）', rig.n === 4 && rig.has && rig.skinned && rig.bones.every(b => b === 12), rig);
+check('R0 四个角色均生成 22 骨蒙皮（SkinnedMesh + 关节齐全：髋/腰/脊柱/胸/颈/头/锁骨/手/踝/趾）', rig.n === 4 && rig.has && rig.skinned && rig.bones.every(b => b === 22), rig);
 
 const samplePose = async () => JSON.parse(await evalJs(`(function(){
   const ch=ThreeApp.chars[ThreeApp._selected||0]; const b=ch.bone; const h=ch.holder;

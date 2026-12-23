@@ -86,14 +86,14 @@ await sleep(900);
 const ov2 = JSON.parse(await overlayStats());
 check('R5 静止期间叠层透明占比稳定（无逐帧残影累积）', Math.abs(ov2.opaque - ov1.opaque) < 0.02, { before: ov1, after: ov2 });
 
-// R6 向右移动：途中与停下都不出现鬼影，叠层占比仍稳定
+// R6 向右移动：途中与停下都不出现鬼影，叠层占比仍稳定（先松键再截图，避免阻塞期间跑出平台）
 await keyEv('keyDown', 'ArrowRight', 'ArrowRight', 39);
 await sleep(300);
-await shot('SH17_03_walk_mid.png');
 await keyEv('keyUp', 'ArrowRight', 'ArrowRight', 39);
-await sleep(100);
+await sleep(60);
 const ov3 = JSON.parse(await overlayStats());
 check('R6 移动后叠层不累积（人物不拖影）', Math.abs(ov3.opaque - ov2.opaque) < 0.04, { idle: ov2, moved: ov3 });
+await shot('SH17_03_walk_mid.png');
 await shot('SH17_04_walk_end.png');
 
 // R7 暂停（含 UI 遮罩）再继续，仍无异常

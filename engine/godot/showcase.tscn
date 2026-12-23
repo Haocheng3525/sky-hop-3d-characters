@@ -1,9 +1,16 @@
-[gd_scene load_steps=3 format=3 uid="uid://bshowcase001"]
+[gd_scene load_steps=7 format=3 uid="uid://bshowcase001"]
 
 [ext_resource type="Script" path="res://showcase.gd" id="1_show"]
+[ext_resource type="Shader" path="res://background/dusk_sky.gdshader" id="2_sky"]
+[ext_resource type="Script" path="res://background/starfield.gd" id="3_stars"]
+[ext_resource type="Script" path="res://background/meteor.gd" id="4_meteor"]
 
 [sub_resource type="Environment" id="Environment_showcase"]
-background_color = Color(0.08, 0.09, 0.14, 1)
+background_mode = 1
+background_color = Color(0.0431, 0.0627, 0.149, 0)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("2_sky")
 
 [node name="CharacterShowcase" type="Node3D"]
 script = ExtResource("1_show")
@@ -24,6 +31,42 @@ light_energy = 0.7
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_showcase")
+
+[node name="SkyBackdrop" type="CanvasLayer" parent="."]
+layer = -10
+
+[node name="SkyGradient" type="ColorRect" parent="SkyBackdrop"]
+material = SubResource("ShaderMaterial_sky")
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Starfield" type="Node2D" parent="SkyBackdrop"]
+script = ExtResource("3_stars")
+
+[node name="Meteors" type="Node2D" parent="SkyBackdrop"]
+
+[node name="Meteor_0" type="Node2D" parent="SkyBackdrop/Meteors"]
+script = ExtResource("4_meteor")
+index = 0
+
+[node name="Meteor_1" type="Node2D" parent="SkyBackdrop/Meteors"]
+script = ExtResource("4_meteor")
+index = 1
+
+[node name="Meteor_2" type="Node2D" parent="SkyBackdrop/Meteors"]
+script = ExtResource("4_meteor")
+index = 2
+
+[node name="Meteor_3" type="Node2D" parent="SkyBackdrop/Meteors"]
+script = ExtResource("4_meteor")
+index = 3
+
+[node name="Meteor_4" type="Node2D" parent="SkyBackdrop/Meteors"]
+script = ExtResource("4_meteor")
+index = 4
+
+[node name="Clouds" type="Node3D" parent="."]
 
 [node name="UI" type="CanvasLayer" parent="."]
 

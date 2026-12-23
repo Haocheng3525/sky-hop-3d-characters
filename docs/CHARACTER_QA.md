@@ -121,3 +121,30 @@
 结论：`RESULT: ALL PASS`（21/21）；`tests/three_bg_regression.mjs` 复跑 8/8 通过。截图：`SH18_01_studio_idle.png`（影棚待机）、`SH18_02_studio_jump.png`（跳跃预览）、`SH18_04_game_run.png`（关卡奔跑）。
 
 > 说明：骨架是纯几何区域自动权重（非人工绑定），对这四个 T 姿势雕塑实测肩、肘、膝、裆部过渡无可见撕裂；极端扭转下（如大幅扭腰）可能出现轻微拉伸。
+
+## 9. 22 骨高密度骨架与自然步态（2026-12-23）
+用户反馈：骨骼点再多一些、动作更自然不僵硬，跑和跳都要更自然。在 12 骨基础上扩展为 **22 骨**，并重写姿态曲线：
+
+- `BONE_NAMES`（22）：`hips, waist, spine, chest, neck, head, clavL, armL, foreL, handL, clavR, armR, foreR, handR, thighL, shinL, footL, toeL, thighR, shinR, footR, toeR`；新增腰、颈、锁骨、手、踝、趾关节，对应 `RIGS` 扩展 `waistY / wristX / ankleY / toeY`。
+- `buildPuppet`：躯干 6 锚点 5 段 smoothstep 垂直过渡；手臂 clav→arm→fore→hand 横向过渡；腿 thigh→shin→foot→toe（趾区 `y<toeY && z>0.01`）＋裆中线左右混合；22 骨均获得非零蒙皮权重，保留 top-4 归一化。
+- `posePuppet(ch, p)` 新增 `airT`（滞空时长，由 `renderGame()` 的 `an.airT` 与影棚 `A._jumpTimer` 提供）：
+  - 待机：呼吸、重心左右转移、头眼稳定、双臂相位滞后轻摆、膝微屈；
+  - 奔跑：非对称大腿摆 `0.68*sin(ph)+0.10*sin(2ph)`，膝屈曲集中在摆动回收 `pow(max(0,sin(ph+2.45)),1.35)`，踝/趾蹬地滚转、对侧摆臂＋延迟屈肘＋腕部滞后、锁骨随步伐起伏、2× 步频骨盆起伏与偏航、胸椎反向扭转、头部稳定前视；
+  - 跳跃：按 `airT` 平滑融合上升团身（前腿提膝、后腿蹬伸、张臂）→顶点→下落伸腿准备落地；落地髋/膝/踝分层压缩回弹。
+- 回归 `tests/three_anim_regression.mjs` 更新 R0 为 22 骨断言，实测 **22/22 ALL PASS**；`tests/three_bg_regression.mjs` 修复截图期间按键阻塞导致的时序抖动后 **8/8 ALL PASS**。
+
+## 10. 游戏中即时换人（2026-12-23）
+用户反馈：进入游戏后也要能自行更换人物。在 `index.html` 增加右上角角色按钮（显示当前角色缩略图与名字）与快捷键：
+
+- 点击 `#charBtn`、`C` 键轮换 4 个角色；数字键 `1`–`4` 直达对应角色；
+- `setSelectedChar()` 复用原有持久化（`localStorage.skyhop_char`）与影棚卡片同步，`syncCharHud()` 同步 HUD；
+- 仅改渲染所选角色，不动玩家位置、速度、关卡进度、星星与物理碰撞；开始页说明补充换人提示；
+- 回归 `tests/char_switch_regression.mjs`（真实 Edge + CDP）：**5/5 ALL PASS**（按钮/C/数字键、位置与关卡不变、3D holder 唯一可见、0 异常）。
+
+## 11. 彩色云与流星背景搬入 Godot / Unity 展示场景（2026-12-23）
+用户要求「把云和流星的背景搬进两个引擎场景」。以 Web 版 `renderGame()` 的 10 朵 6 tint 体积云 + 暮紫星空 + 5 颗斜向右下流星为基准：
+
+- 新增确定性 `tools/gltf_to_glb.py`，把 `quaternius/Cloud_1..3.gltf` 与 `pickups/Star.gltf` 转为自包含 GLB（4 个资产，SHA256 可复现），部署到 `engine/godot/background/` 与 `engine/unity/Assets/Background/`。
+- Godot `showcase.tscn/showcase.gd`：新增 `SkyBackdrop`（五段暮紫渐变 shader `dusk_sky.gdshader` + 200 颗闪烁星点 `starfield.gd` + 5 颗渐隐尾迹流星 `meteor.gd`），10 朵 tint 云按正弦视差/bob 漂移；`scenario_test.gd` 追加背景断言。无头验证 `SCENARIO_PASS=true`，`BACKGROUND` 实测 `cloud_count=10, meteor_count=5, star_count=200, background_time 0→0.5` 且第一朵云坐标 `(−8.800,1.250)→(−8.775,1.303)`。
+- Unity `BuildShowcaseScene.cs`、`BackgroundAnimator.cs`、`DuskSky.shader`、`Starfield.shader`：同等星空/10 朵 tint 云/5 条 `LineRenderer` 流星；`VerifyScenario.cs` 追加背景断言。无头构建与验证 `PASS=True`，`clouds=10 meteors=5 active=2→4 t=0.000→0.500`。
+- 局限：无头验证只证明对象/材质/时间驱动与角色状态，未做 GPU 像素级截图；建议在带 GPU 的编辑器内目视确认渐变与尾迹细节。
