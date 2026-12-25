@@ -52,6 +52,16 @@ const info = JSON.parse(await evalJs(`(function(){
 console.log('TRIGGER', info);
 await sleep(110); await shot('vis_grass_near_spike_dust.png');
 await sleep(420); await shot('vis_grass_near_spike_up.png');
+// 常规关卡视角（稍近但仍为游戏标准机位）：玩家贴近尖刺、茂密草丛、小雏菊与升起铁刺同框
+await evalJs(`(function(){
+  window._grassGame=function(){
+    ThreeApp.renderGame(state,{eye:[${info.cx}+160,290,470],center:[${info.cx},190,0],
+      t:state.levelTime,W:canvas.width,H:canvas.height,camWorldX:${info.cx},selectedChar:0,dt:.016});
+    if(window._grassGame) requestAnimationFrame(window._grassGame);
+  }; window._grassGame(); return true;
+})()`);
+await sleep(260); await shot('vis_grass_gameplay.png');
+await evalJs(`cancelAnimationFrame(window._grassGame); window._grassGame=null;`);
 // 远离尖刺 0.55s 后回落，查看隐藏态与平齐覆草铁板
 await evalJs(`(function(){ state.player.x=state.player.x-320; state.player.vx=0; camWorldX=${info.cx}; return true; })()`);
 await sleep(600); await shot('vis_grass_spike_hidden.png');

@@ -153,7 +153,7 @@ check('E2 全流程无页面异常', exceptions.length === 0, exceptions.slice(0
 // F. 卡片缩略图已更新（480x600 透明 PNG，体积明显大于旧 T 姿势图）
 const cardInfo = {};
 let cardOk = true;
-for (const n of ['minion', 'bean', 'runner', 'monster']) {
+for (const n of ['minion', 'bean', 'nailong', 'monster']) {
   const p = join(root, 'assets', 'characters', 'cards', `${n}.png`);
   const ok = existsSync(p) && statSync(p).size > 60000;
   cardInfo[n] = existsSync(p) ? statSync(p).size : 0;

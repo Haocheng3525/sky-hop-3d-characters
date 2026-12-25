@@ -18,7 +18,7 @@ const send = (method, params = {}) => new Promise((res, rej) => { const myId = +
 const evalJs = async expr => { const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); return r.exceptionDetails ? { __exc: r.exceptionDetails.exception?.description || r.exceptionDetails.text } : r.result.value; };
 const keyEv = (type, code, key, vk) => send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk });
 let fails = 0;
-const CHAR_NAMES = ['黄色胶囊','憨豆先生','跑酷主角','怪兽伙伴'];
+const CHAR_NAMES = ['黄色胶囊','憨豆先生','奶龙','怪兽伙伴'];
 const check = (name, ok, detail) => { if (!ok) fails++; console.log((ok ? '[PASS] ' : '[FAIL] ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); };
 const snap = async () => JSON.parse(await evalJs(`JSON.stringify({screen,selectedChar,charNm:document.getElementById('charNm').textContent,
   charBtn:document.getElementById('charBtn').style.display,
@@ -38,7 +38,7 @@ const s2 = await snap();
 check('S3 C 键继续轮换角色', s2.selectedChar === (s1.selectedChar + 1) % 4 && s2.charNm === CHAR_NAMES[s2.selectedChar], s2);
 await keyEv('keyDown', 'Digit3', '3', 51); await keyEv('keyUp', 'Digit3', '3', 51); await sleep(250);
 const s3 = await snap();
-check('S4 数字键 3 直达跑酷主角', s3.selectedChar === 2 && s3.holder[2] === true && s3.lvl === s0.lvl, s3);
+check('S4 数字键 3 直达奶龙', s3.selectedChar === 2 && s3.holder[2] === true && s3.lvl === s0.lvl, s3);
 check('S5 无页面异常', exceptions.length === 0, exceptions.slice(0, 3));
 console.log('RESULT: ' + (fails ? fails + ' FAIL' : 'ALL PASS'));
 ws.close(); edge.kill(); srv.kill(); await sleep(200); try { rmSync(profile, { recursive: true, force: true }); } catch {}

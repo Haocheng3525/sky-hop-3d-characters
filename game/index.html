@@ -14,13 +14,13 @@
     --flag:#D94136; --mask:rgba(28,20,38,.60);
   }
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{width:100%;height:100%;height:100dvh;overflow:hidden;background:#1a1424;
+  html,body{width:100%;height:100%;height:100dvh;overflow:hidden;background:#03060d;
     font-family:"PingFang SC","Microsoft YaHei",sans-serif;touch-action:none;
     overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
   body{display:flex;align-items:center;justify-content:center;
     padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px)
             env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-  #stage{position:relative;flex:none;background:#2B2133;overflow:hidden;border-radius:6px;
+  #stage{position:relative;flex:none;background:#060b18;overflow:hidden;border-radius:6px;
     box-shadow:0 8px 40px rgba(0,0,0,.55);max-width:100%;max-height:100%;
     transform-origin:center center}
   /* 竖屏时整块画面自动旋转 90°，无论设备方向都以横屏呈现 */
@@ -209,7 +209,7 @@
       <div id="selCols">
         <div class="selCard on" data-char="0"><img src="assets/characters/cards/minion.png" alt="小黄人"><div class="selName">黄色胶囊</div><div class="selDesc">胶囊身体 · 护目镜 · 牛仔背带裤</div><button class="selPick">选用</button></div>
         <div class="selCard" data-char="1"><img src="assets/characters/cards/bean.png" alt="憨豆先生"><div class="selName">憨豆先生</div><div class="selDesc">动画原型 · 西装红领带</div><button class="selPick">选用</button></div>
-        <div class="selCard" data-char="2"><img src="assets/characters/cards/runner.png" alt="跑酷主角"><div class="selName">跑酷主角</div><div class="selDesc">帆布外套 · 皮革护具 · 登山靴</div><button class="selPick">选用</button></div>
+        <div class="selCard" data-char="2"><img src="assets/characters/cards/nailong.png" alt="奶龙"><div class="selName">奶龙</div><div class="selDesc">奶黄圆润 · 橘色小角 · 奶萌表情</div><button class="selPick">选用</button></div>
         <div class="selCard" data-char="3"><img src="assets/characters/cards/monster.png" alt="怪兽伙伴"><div class="selName">怪兽伙伴</div><div class="selDesc">圆润有机 · 生物表皮 · 柔和眼睛</div><button class="selPick">选用</button></div>
       </div>
       <div id="selFoot">
@@ -946,7 +946,7 @@ function stepPhysics(state, input) {
 
 // ---------- 色板（沿用 SH-03 §1，SH-08 未落盘前的自选对齐基准） ----------
 const PAL = {
-  sky:['#0B1026','#1A1F4A','#2E2660','#4A3372','#62457F'], sunGlow:[0.72,0.66,0.92],
+  sky:['#02040A','#040812','#060C1A','#091326','#0C1A30'], sunGlow:[0.62,0.70,0.88],
   mtnFar:'#C9A38A', mtnNear:'#A96F4F', mtnRidge:'#D8A878', haze:'#EFA871',
   sand:'#E8B87C', sandLight:'#F4D7A6', sandDark:'#B87A50',
   cloudBody:'#B9A8C6', cloudLight:'#FFF2D8', cloudTop:'#FFF8EC', cloudBot:'#9B7A9E',
@@ -1006,8 +1006,8 @@ const C = {}; for (const k in PAL) C[k] = rgb(PAL[k]);
 C.sky = PAL.sky.map(rgb);
 // SH-15 三套天气主题：黄昏晴空云海 / 薄雾晨光 / 暮色星雨
 const WEATHER = {
-  dusk:     { sky:['#0B1026','#1A1F4A','#2E2660','#4A3372','#62457F'], glow:'#B9A6E8', fog:'#3A3160',
-              haze:'#60508C', cloud:'#C8BBE8', light:'#D8CFF5', ambient:'#262452', intensity:.78, ambientL:.55 },
+  dusk:     { sky:['#02040A','#040812','#060C1A','#091326','#0C1A30'], glow:'#9DB4DE', fog:'#0B1426',
+              haze:'#1A2742', cloud:'#1C2942', light:'#CFD9F0', ambient:'#18233E', intensity:.74, ambientL:.52 },
   mist:     { sky:['#3E5A6E','#5F8496','#8FB3B4','#C4D8C9','#E8EEDB'], glow:'#FFF2D2', fog:'#D4E2D6',
               haze:'#C4D8C9', cloud:'#F2F6EC', light:'#FFF4DC', ambient:'#5F8496', intensity:.78, ambientL:.52 },
   starrain: { sky:['#181A3A','#2B2B5C','#4A3E7A','#7A5A94','#C98AA0'], glow:'#FFD9E8', fog:'#6A5C8E',
@@ -1408,6 +1408,55 @@ void main(){
 const VS_SKY = `
 attribute vec2 aPosition; varying vec2 vUV;
 void main(){ vUV=aPosition*0.5+0.5; gl_Position=vec4(aPosition,0.9999,1.0); }`;
+// 写实双子座星团：J2000 真实赤经(小时)/赤纬(度)/视星等/色调，IAU 12 星 11 线骨架
+const GEM_STARS=[
+  {id:'beta',  ra:7.75525, dec:28.0262, mag:1.14, tint:[1.00,0.90,0.74]}, // Pollux 北河三（橙黄）
+  {id:'alpha', ra:7.57664, dec:31.8883, mag:1.58, tint:[0.86,0.92,1.00]}, // Castor 北河二（蓝白）
+  {id:'gamma', ra:6.62853, dec:16.3993, mag:1.93, tint:[0.96,0.98,1.00]}, // Alhena 井宿三（白）
+  {id:'mu',    ra:6.38266, dec:22.5136, mag:2.87, tint:[1.00,0.80,0.64]}, // Tejat 井宿一（红橙）
+  {id:'eps',   ra:6.73192, dec:25.1311, mag:2.98, tint:[1.00,0.88,0.70]}, // Mebsuta 井宿五（黄超巨星）
+  {id:'eta',   ra:6.24797, dec:22.5067, mag:3.28, tint:[1.00,0.78,0.62]}, // Propus 钺（红）
+  {id:'xi',    ra:6.75483, dec:12.8958, mag:3.36, tint:[1.00,0.92,0.78]}, // Alzirr 井宿四
+  {id:'delta', ra:7.33550, dec:21.9823, mag:3.53, tint:[0.98,0.96,1.00]}, // Wasat 天樽二
+  {id:'kappa', ra:7.74080, dec:24.3980, mag:3.57, tint:[1.00,0.90,0.74]},
+  {id:'lambda',ra:7.30155, dec:16.5404, mag:3.58, tint:[0.96,0.95,1.00]},
+  {id:'theta', ra:6.87980, dec:33.9611, mag:3.60, tint:[1.00,0.90,0.76]},
+  {id:'iota',  ra:7.42878, dec:27.7982, mag:3.78, tint:[1.00,0.90,0.74]},
+  {id:'zeta',  ra:7.06848, dec:20.5703, mag:3.79, tint:[1.00,0.92,0.80]},
+  {id:'ups',   ra:7.59817, dec:26.8958, mag:4.06, tint:[1.00,0.86,0.72]},
+  {id:'nu',    ra:6.48272, dec:20.2122, mag:4.13, tint:[0.86,0.90,1.00]},
+  {id:'rho',   ra:7.48519, dec:31.7847, mag:4.16, tint:[1.00,0.92,0.80]},
+  {id:'sigma', ra:7.72180, dec:28.8833, mag:4.28, tint:[1.00,0.92,0.80]},
+  {id:'tau',   ra:7.18567, dec:30.2456, mag:4.41, tint:[1.00,0.90,0.76]}
+];
+// IAU 双子座骨架连线：双生子躯干 + 肩部相连 + 两条小腿
+const GEM_LINES=[['alpha','beta'],['alpha','tau'],['tau','eps'],['eps','mu'],['mu','eta'],
+  ['beta','ups'],['ups','delta'],['delta','zeta'],['zeta','gamma'],['delta','lambda'],['gamma','xi']];
+// 切平面投影（北朝上、东朝左，星图惯例）：置于画面上方偏左星空，不遮挡关卡主体
+const GEM_GLSL=(()=>{
+  const RA0=7.04, DEC0=24.0, DV=0.0182, ASP=1.72, DU=DV/ASP, U0=0.365, V0=0.775; // 置于云带之上的高空，不与彩色云霞重叠
+  const cosD=Math.cos(DEC0*Math.PI/180), pos={};
+  for(const s of GEM_STARS){
+    const x=-(s.ra-RA0)*15*cosD, y=s.dec-DEC0;
+    pos[s.id]=[U0+x*DU, V0+y*DV];
+  }
+  const f=n=>n.toFixed(4);
+  let g='';
+  for(const s of GEM_STARS){
+    const [u,v]=pos[s.id];
+    const flux=Math.pow(10,-0.4*(s.mag-1.14));                 // 相对 Pollux 光通量
+    const size=(0.0040+0.0082*Math.pow(flux,0.28)).toFixed(4);
+    const inten=Math.min(1.0,0.26+0.78*Math.pow(flux,0.36)).toFixed(3);
+    const tw=(0.90+((s.ra*7.3+s.dec*1.7)%0.1)*0.8).toFixed(2);
+    g+=`  acc+=gemStar(vUV,vec2(${f(u)},${f(v)}),${size},${inten},vec3(${s.tint.map(x=>x.toFixed(2)).join(',')}),${tw});\n`;
+  }
+  g+=`  // 星座骨架细线：极淡，只作辨识辅助\n`;
+  for(const [a,b] of GEM_LINES){
+    const [u1,v1]=pos[a], [u2,v2]=pos[b];
+    g+=`  acc+=gemLine(vUV,vec2(${f(u1)},${f(v1)}),vec2(${f(u2)},${f(v2)}))*vec3(0.42,0.54,0.80);\n`;
+  }
+  return g;
+})();
 const FS_SKY = `
 precision mediump float; varying vec2 vUV;
 uniform vec3 c0,c1,c2,c3,c4, uGlow;
@@ -1419,22 +1468,45 @@ float snoise(vec2 p){
              mix(shash(i+vec2(0.0,1.0)),shash(i+vec2(1.0,1.0)),f.x),f.y);
 }
 float fbm(vec2 p){ float v=0.0,a=0.5; for(int i=0;i<4;i++){ v+=a*snoise(p); p*=2.03; a*=0.5; } return v; }
+const float ASP=1.72;
 // 域扭曲云密度场：连续云团，自带蓬松层次，避免规则噪声块
 float cloudNoise(vec2 p){
   float w=fbm(p*0.60+vec2(3.1,7.4));
   return fbm(p+vec2(w,w*0.7)*0.55);
 }
+// 写实恒星：高斯核心 + 柔和光晕 + 极淡十字星芒，缓慢微呼吸而不刺眼
+vec3 gemStar(vec2 uv, vec2 p, float size, float inten, vec3 tint, float tw){
+  vec2 d=uv-p; d.x*=ASP;
+  float r2=dot(d,d);
+  float core=exp(-r2/(size*size*.55));
+  float halo=exp(-r2/(size*size*8.5))*.32;
+  float spike=0.0;
+  if(inten>0.52){
+    float sp=size*4.6;
+    float sx=exp(-abs(d.x)/(size*.44))*exp(-d.y*d.y/(sp*sp));
+    float sy=exp(-abs(d.y)/(size*.44))*exp(-d.x*d.x/(sp*sp));
+    spike=(sx+sy)*.17;
+  }
+  float breathe=.94+.06*sin(uTime*(.55+tw*.8)+tw*31.0);
+  return tint*inten*(core+halo+spike)*breathe;
+}
+float gemLine(vec2 uv, vec2 a, vec2 b){
+  vec2 pa=uv-a, ba=b-a; pa.x*=ASP; ba.x*=ASP;
+  float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-6),0.0,1.0);
+  vec2 d=pa-ba*h;
+  return exp(-dot(d,d)/0.0000046)*0.075;
+}
 void main(){
   float y = 1.0-vUV.y;
-  // 深邃紫蓝夜空渐变
+  // 深邃暗蓝黑夜空：低亮度渐变，地平线仅留极淡冷蓝余晖
   vec3 col = mix(c0,c1,smoothstep(0.0,0.30,y));
   col = mix(col,c2,smoothstep(0.24,0.56,y));
   col = mix(col,c3,smoothstep(0.50,0.78,y));
   col = mix(col,c4,smoothstep(0.74,1.0,y));
   // 柔和月晕：不刺眼，只做氛围微光
   vec2 md=vUV-vec2(0.78,0.76); md.x*=1.5;
-  col+=uGlow*(exp(-dot(md,md)*5.0)*0.09+exp(-dot(md,md)*32.0)*0.14);
-  // 大量细碎柔和星光：两层密度 + 呼吸闪烁
+  col+=uGlow*(exp(-dot(md,md)*5.0)*0.075+exp(-dot(md,md)*32.0)*0.12);
+  // 原有细碎星光：两层密度 + 呼吸闪烁（与之前完全一致，仅多出双子座星团）
   for(int layer=0;layer<2;layer++){
     float fl=float(layer);
     vec2 sg=vUV*vec2(110.0+fl*70.0, 62.0+fl*40.0);
@@ -1445,8 +1517,18 @@ void main(){
     float sGlow=exp(-dot(sf,sf)*(48.0+fl*30.0));
     col+=mix(vec3(0.86,0.90,1.0),uGlow,h)*st*sGlow*breath*(0.55-fl*0.18);
   }
-  // 彩色夜空云霞：三层体积云（远景云带 + 主云团 + 高空薄缕），轮廓分明、顶亮底暗
-  // 云层集中在上半天幕，下缘自然淡出，不遮挡主角与关卡平台
+  // 写实双子座星团（真实星位 + 亮主星/弱伴星层次 + 柔和星芒 + 极淡骨架线）
+  vec3 acc=vec3(0.0);
+${GEM_GLSL}
+  col+=acc;
+  // 极淡蓝紫星云薄雾：仅围绕双子座一带，淡淡点缀不抢主体
+  vec2 gd=vUV-vec2(0.365,0.775); gd.x*=ASP;
+  float gn=exp(-dot(gd,gd)*13.0);
+  float nebN=fbm(vUV*vec2(3.4,2.8)+vec2(1.7,3.1));
+  vec3 nebCol=mix(vec3(0.13,0.20,0.44),vec3(0.24,0.17,0.42),smoothstep(0.35,0.75,nebN));
+  col+=nebCol*gn*smoothstep(0.34,0.80,nebN)*0.11;
+  // 彩色夜空云霞（恢复）：三层体积云（远景云带 + 主云团 + 高空薄缕），轮廓分明、顶亮底暗
+  // 云层集中在画面下半天幕，上缘自然淡出，不遮挡高空的双子座星团
   vec3 pPink=vec3(1.00,0.68,0.82);
   vec3 pOrange=vec3(1.00,0.78,0.56);
   vec3 pBlue=vec3(0.50,0.80,0.96);
@@ -1460,7 +1542,7 @@ void main(){
   float d2=fbm(cp2);
   float band2=smoothstep(0.02,0.16,y)*(1.0-smoothstep(0.36,0.58,y));
   vec3 farTint=mix(pPurple,pBlue,smoothstep(0.15,0.85,vUV.x));
-  col=mix(col,mix(c3,farTint,0.55),smoothstep(0.40,0.60,d2)*band2*0.42);
+  col=mix(col,mix(c3,farTint,0.62),smoothstep(0.40,0.60,d2)*band2*0.42);
   // 主云团：域扭曲 FBM + 向光自阴影，体积厚度与云顶/云底层次清晰
   vec2 cp=vec2(vUV.x*2.7+uCam*0.00016+uTime*0.0020, vUV.y*2.3+1.3);
   float d0=cloudNoise(cp);
@@ -1472,18 +1554,29 @@ void main(){
   float rim=smoothstep(0.28,0.42,d0)*(1.0-smoothstep(0.42,0.56,d0))*band;
   float topLit=1.0-smoothstep(0.03,0.40,y);
   vec3 cloudBot=mix(c2,vec3(0.24,0.20,0.42),0.55); // 云底暗部阴影
-  vec3 cloudTop=mix(vec3(0.86,0.84,0.96),pastel,0.62);
-  vec3 cc=mix(cloudBot,cloudTop,clamp(topLit*0.62+lit*0.38,0.0,1.0))*(0.92+0.16*d0);
-  cc=min(cc,vec3(0.86)); // 限制高光，柔和不刺眼、不过曝
-  col=mix(col,cc,veil*0.34);
-  col=mix(col,cc,dens*0.93);
-  // 云边柔和彩色辉光，与紫蓝夜空自然拉开对比
+  vec3 cloudTop=mix(vec3(0.84,0.82,0.96),pastel,0.78);
+  vec3 ccol=mix(cloudBot,cloudTop,clamp(topLit*0.62+lit*0.38,0.0,1.0))*(0.92+0.16*d0);
+  ccol=min(ccol,vec3(0.84)); // 限制高光，柔和不刺眼、不过曝
+  col=mix(col,ccol,veil*0.34);
+  col=mix(col,ccol,dens*0.93);
+  // 云边柔和彩色辉光，与深蓝黑夜空自然拉开对比
   col+=mix(pastel,uGlow,0.35)*rim*0.14*(0.65+0.35*topLit);
-  // 高空薄缕：只在最上方增添一层通透云丝
+  // 高空薄缕：在云团上缘增添一层通透云丝
   vec2 cp3=vec2(vUV.x*5.2-uCam*0.00022-uTime*0.0032, vUV.y*4.1+8.7);
   float d3=fbm(cp3);
   float band3=smoothstep(0.02,0.12,y)*(1.0-smoothstep(0.26,0.42,y));
   col=mix(col,mix(pastel,vec3(0.90,0.88,1.0),0.30),smoothstep(0.56,0.72,d3)*band3*0.28);
+  // 地平线附近极淡大气薄雾，让云霞与夜色自然融合
+  col=mix(col,uGlow,0.03*smoothstep(0.45,1.0,y));
+  gl_FragColor=vec4(col,1.0);
+}`;
+// 流星独立成层：每帧叠加在缓存的天空之上（天空底图可低频率渲染，流星仍流畅划过）
+const FS_METEOR = `
+precision mediump float; varying vec2 vUV;
+uniform float uTime;
+float shash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+void main(){
+  vec3 acc=vec3(0.0);
   // 3~5 颗小流星统一朝右下方斜向划过：小体积、柔边短光痕、尾光稍慢消散、亮度有差异
   vec2 mdir=normalize(vec2(0.78,-0.62));
   vec2 mperp=vec2(-mdir.y,mdir.x);
@@ -1498,28 +1591,27 @@ void main(){
       vec2 seg=vUV-head;
       float along=-dot(seg,mdir);
       float across=abs(dot(seg,mperp));
-      // 整体渐隐稍缓，尾部光痕比星体多留一瞬，柔和收束
       float fade=smoothstep(0.0,0.10,t)*(1.0-smoothstep(0.74,1.0,t));
       float bright=0.28+0.56*shash(vec2(fi+1.0,7.3));
       vec3 mcol=mix(vec3(0.92,0.90,1.0),vec3(1.0,0.84,0.80),shash(vec2(fi+3.0,2.1)));
       float core=exp(-dot(seg,seg)*58000.0);
       float halo=exp(-dot(seg,seg)*7400.0);
-      // 严格只取星体后方（along>0 为运动反方向）：头部在前、短尾紧随其后，前方零光
       float behind=smoothstep(0.0,0.0035,along)*(1.0-smoothstep(0.028,0.054,along));
       float w=0.0022+max(along,0.0)*0.040;
       float blur=exp(-across*across/(w*w));
       float trail=behind*blur*exp(-max(along,0.0)*24.0);
       float softGlow=behind*exp(-across*across/((w*2.0)*(w*2.0)))
                     *exp(-max(along,0.0)*42.0);
-      col+=mcol*(core*0.58+halo*0.10)*fade*bright;
-      col+=mcol*(trail*0.17+softGlow*0.055)*fade*bright;
+      acc+=mcol*(core*0.58+halo*0.10)*fade*bright;
+      acc+=mcol*(trail*0.17+softGlow*0.055)*fade*bright;
     }
   }
-  // 淡淡大气薄雾：远景通透，与夜空自然融合
-  col=mix(col,uGlow,0.035*smoothstep(0.35,1.0,y));
-  gl_FragColor=vec4(col,1.0);
+  gl_FragColor=vec4(acc,0.0);
 }`;
-let progMesh, progSky, locMesh, locSky, skyVbo, dynVbo, meshes, VP=m4id();
+const FS_BLIT = `
+precision mediump float; varying vec2 vUV; uniform sampler2D uTex;
+void main(){ gl_FragColor=vec4(texture2D(uTex,vUV).rgb,1.0); }`;
+let progMesh, progSky, locMesh, locSky, progMeteor, locMeteor, progBlit, locBlit, skyVbo, dynVbo, meshes, VP=m4id();
 function compile(type,src){
   const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
@@ -1546,6 +1638,10 @@ function upload(m){
 function glInit(){
   progMesh=program(VS_MESH,FS_MESH);
   progSky=program(VS_SKY,FS_SKY);
+  progMeteor=program(VS_SKY,FS_METEOR);
+  progBlit=program(VS_SKY,FS_BLIT);
+  locMeteor={ pos:gl.getAttribLocation(progMeteor,'aPosition'), time:gl.getUniformLocation(progMeteor,'uTime') };
+  locBlit={ pos:gl.getAttribLocation(progBlit,'aPosition'), tex:gl.getUniformLocation(progBlit,'uTex') };
   locMesh={ pos:gl.getAttribLocation(progMesh,'aPosition'), norm:gl.getAttribLocation(progMesh,'aNormal'),
     mvp:gl.getUniformLocation(progMesh,'uMVP'), model:gl.getUniformLocation(progMesh,'uModel'),
     color:gl.getUniformLocation(progMesh,'uColor'), light:gl.getUniformLocation(progMesh,'uLightDir'),
@@ -1642,6 +1738,59 @@ function armLandscape(){
 const startBtn=document.getElementById('btnPrimary');
 if(startBtn)startBtn.addEventListener('pointerdown',armLandscape,true);
 document.addEventListener('keydown',armLandscape,true);
+// ---------- 画质/性能自适应 ----------
+// 桌面：保持原有 1x–2.5x DPR，画面锐利；移动端：先给足 1.75x DPR 保证清晰，掉帧时自动降分辨率与场景档位
+const QUALITY={mobile:isMobileDevice(), dpr:1, base:1, scale:1, tier:2, skyScale:1, skyHz:30,
+  ema:16.7, adjAt:0, warm:0, minScale:.62, maxScale:1};
+function qualityProfile(mobile){
+  const dev=(window.devicePixelRatio||1);
+  QUALITY.mobile=!!mobile;
+  if(QUALITY.mobile){
+    QUALITY.base=Math.min(dev,1.75); QUALITY.minScale=.62; QUALITY.maxScale=1;
+    QUALITY.tier=1; QUALITY.skyScale=.62; QUALITY.skyHz=15;
+  } else {
+    QUALITY.base=Math.min(dev,2.5); QUALITY.minScale=.80; QUALITY.maxScale=1;
+    QUALITY.tier=2; QUALITY.skyScale=1; QUALITY.skyHz=30;
+  }
+  QUALITY.scale=1; QUALITY.dpr=QUALITY.base; QUALITY.ema=16.7; QUALITY.warm=0; QUALITY.startAt=performance.now();
+}
+qualityProfile(QUALITY.mobile);
+window.QUALITY=QUALITY;
+function setQualityTier(t){
+  QUALITY.tier=Math.max(0,Math.min(2,t|0));
+  QUALITY.skyScale=QUALITY.tier<=0?0.5:(QUALITY.tier===1?(QUALITY.mobile?0.62:1):1);
+  QUALITY.skyHz=QUALITY.tier<=0?12:(QUALITY.tier===1?(QUALITY.mobile?15:30):30);
+  if(window.ThreeApp&&ThreeApp.setTier){ try{ ThreeApp.setTier(QUALITY.tier); }catch(_){} }
+}
+function commitQuality(){
+  QUALITY.dpr=Math.max(.55,QUALITY.base*QUALITY.scale);
+  skyDirty=true;
+  resize();
+  if(window.ThreeApp&&ThreeApp.setTier){ try{ ThreeApp.setTier(QUALITY.tier); }catch(_){} }
+}
+function updateQuality(rawMs,now){
+  if(rawMs>250) return;                               // 切后台/卡顿尖峰不计入
+  QUALITY.ema=QUALITY.ema*0.88+rawMs*0.12;
+  // 前 ~1.6s 只做预热采样（着色器编译/资源首帧开销不计入降档判断）
+  if(QUALITY.warm<40||now-QUALITY.startAt<1600){ QUALITY.warm++; QUALITY.adjAt=now; return; }
+  if(now-QUALITY.adjAt<1200) return;
+  if(QUALITY.ema>29 && QUALITY.scale>QUALITY.minScale+0.001){
+    QUALITY.scale=Math.max(QUALITY.minScale,QUALITY.scale-0.14);
+    if(QUALITY.mobile&&QUALITY.ema>34&&QUALITY.tier>0) setQualityTier(QUALITY.tier-1);
+    commitQuality();
+  } else if(QUALITY.ema>34 && QUALITY.tier>0 && QUALITY.mobile){
+    setQualityTier(QUALITY.tier-1); commitQuality();
+  } else if(QUALITY.ema<18.5 && QUALITY.scale<QUALITY.maxScale-0.001 && now-QUALITY.adjAt>3000){
+    QUALITY.scale=Math.min(QUALITY.maxScale,QUALITY.scale+0.08);
+    if(QUALITY.ema<16&&QUALITY.tier<2) setQualityTier(QUALITY.tier+1);
+    commitQuality();
+  }
+  QUALITY.adjAt=now;
+}
+window.__perf=()=>({fps:+(1000/Math.max(1,QUALITY.ema)).toFixed(1),dpr:+QUALITY.dpr.toFixed(2),
+  scale:+QUALITY.scale.toFixed(2),tier:QUALITY.tier,mobile:QUALITY.mobile,
+  skyScale:QUALITY.skyScale,skyHz:QUALITY.skyHz,W:canvas?canvas.width:0,H:canvas?canvas.height:0});
+window.__qualityProfile=m=>{qualityProfile(m);commitQuality();return window.__perf();};
 function resize(){
   if(!gl)return;
   const v=viewSize();
@@ -1657,7 +1806,7 @@ function resize(){
   const dw=Math.max(1,Math.floor(CONFIG.canvas.width*s)), dh=Math.max(1,Math.floor(CONFIG.canvas.height*s));
   stage.style.width=dw+'px'; stage.style.height=dh+'px';
   stage.classList.toggle('rotated',portrait);
-  const dpr=Math.min(window.devicePixelRatio||1,2.5);
+  const dpr=QUALITY.dpr;
   const pw=Math.max(1,Math.round(dw*dpr)), ph=Math.max(1,Math.round(dh*dpr));
   if(canvas.width!==pw||canvas.height!==ph){canvas.width=pw;canvas.height=ph;}
   gl.viewport(0,0,canvas.width,canvas.height);
@@ -1698,8 +1847,7 @@ function drawRaw(m,color,alpha,emissive,toon,mat){
   gl.uniform1f(locMesh.mat,mat===undefined?curMat:mat);
   gl.drawArrays(gl.TRIANGLES,0,count);
 }
-function drawSky(){
-  gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+function drawSkyFull(){
   gl.useProgram(progSky);
   gl.bindBuffer(gl.ARRAY_BUFFER,skyVbo);
   gl.enableVertexAttribArray(locSky.pos); gl.vertexAttribPointer(locSky.pos,2,gl.FLOAT,false,0,0);
@@ -1709,6 +1857,65 @@ function drawSky(){
   if(locSky.cam) gl.uniform1f(locSky.cam,camWorldX||480);
   if(locSky.weather) gl.uniform1f(locSky.weather,curWeather==='starrain'?2:(curWeather==='mist'?1:0));
   gl.drawArrays(gl.TRIANGLES,0,6);
+}
+// 天空底图离屏缓存：云霞/星点变化缓慢，按 QUALITY.skyHz 低频重绘到 FBO（移动端再降分辨率），
+// 每帧只做一次纹理 blit + 叠加流星层，显著降低移动端全屏 fbm 填充开销
+let skyFbo=null, skyTex=null, skyFw=0, skyFh=0, skyAt=-1e9, skyDirty=true, skyOff=false;
+function ensureSkyTarget(){
+  if(skyOff) return false;
+  const sc=(typeof QUALITY!=='undefined'&&QUALITY.skyScale)||1;
+  const fw=Math.max(2,Math.round(canvas.width*sc)), fh=Math.max(2,Math.round(canvas.height*sc));
+  if(skyFbo&&skyFw===fw&&skyFh===fh) return true;
+  try{
+    if(skyTex) gl.deleteTexture(skyTex);
+    if(skyFbo) gl.deleteFramebuffer(skyFbo);
+    skyFbo=null; skyTex=null; skyFw=skyFh=0;
+    const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,fw,fh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    const fbo=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+    const ok=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.bindTexture(gl.TEXTURE_2D,null);
+    if(!ok){ gl.deleteFramebuffer(fbo); gl.deleteTexture(tex); skyOff=true; return false; }
+    skyFbo=fbo; skyTex=tex; skyFw=fw; skyFh=fh; skyDirty=true;
+    return true;
+  }catch(_){ skyOff=true; return false; }
+}
+function drawSky(){
+  gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+  const Q=(typeof QUALITY!=='undefined')?QUALITY:{skyHz:60,skyScale:1};
+  if(!ensureSkyTarget()){
+    drawSkyFull();
+  } else {
+    const now=performance.now();
+    if(skyDirty||now-skyAt>=1000/(Q.skyHz||60)){
+      skyDirty=false; skyAt=now;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,skyFbo);
+      gl.viewport(0,0,skyFw,skyFh);
+      drawSkyFull();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.viewport(0,0,canvas.width,canvas.height);
+    }
+    gl.useProgram(progBlit);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,skyTex);
+    gl.uniform1i(locBlit.tex,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,skyVbo);
+    gl.enableVertexAttribArray(locBlit.pos); gl.vertexAttribPointer(locBlit.pos,2,gl.FLOAT,false,0,0);
+    gl.drawArrays(gl.TRIANGLES,0,6);
+    gl.bindTexture(gl.TEXTURE_2D,null);
+  }
+  // 流星层：每帧实时叠加在天空底图之上（加法混合），保证流星流畅划过
+  gl.useProgram(progMeteor);
+  gl.bindBuffer(gl.ARRAY_BUFFER,skyVbo);
+  gl.enableVertexAttribArray(locMeteor.pos); gl.vertexAttribPointer(locMeteor.pos,2,gl.FLOAT,false,0,0);
+  if(locMeteor.time) gl.uniform1f(locMeteor.time,typeof state!=='undefined'?state.levelTime:0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+  gl.drawArrays(gl.TRIANGLES,0,6);
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
 }
 function setLighting(eye){
@@ -2098,9 +2305,9 @@ function drawCrate(){
 }
 // SH-15 精细动漫风人物：分层发片/大眼/腮红/围巾飘带/分段四肢/赛璐璐着色（toon=1）
 // ---------- 统一角色选择系统：4 个角色共用骨架比例 / 站姿 / 动画 / 光照 ----------
-const CHAR_NAMES=['黄色胶囊','憨豆先生','跑酷主角','怪兽伙伴'];
+const CHAR_NAMES=['黄色胶囊','憨豆先生','奶龙','怪兽伙伴'];
 const CHAR_CARDS=['assets/characters/cards/minion.png','assets/characters/cards/bean.png',
-                  'assets/characters/cards/runner.png','assets/characters/cards/monster.png'];
+                  'assets/characters/cards/nailong.png','assets/characters/cards/monster.png'];
 let selectedChar=0;
 try{ const sv=localStorage.getItem('skyhop_char'); if(sv!==null&&+sv>=0&&+sv<CHAR_NAMES.length)selectedChar=+sv; }catch(_){}
 function syncCharHud(){
@@ -3013,6 +3220,7 @@ if(window.visualViewport){
 let lastFrame=performance.now(),accum=0;
 function frame(now){
   let dt=(now-lastFrame)/1000;lastFrame=now;
+  updateQuality(Math.max(0,dt*1000),now);
   if(dt>CONFIG.physics.maxFrameDt)dt=CONFIG.physics.maxFrameDt;
   if(dt<0)dt=0;
   if(screen==='playing'){
@@ -3038,7 +3246,8 @@ function boot(){
   if(window.ThreeApp&&!ThreeApp.ready){
     const c3=document.getElementById('gl3d');
     c3.width=canvas.width; c3.height=canvas.height;
-    ThreeApp.init(c3).then(ok=>{ if(ok&&screen==='select')c3.style.display='block'; });
+    ThreeApp.init(c3).then(ok=>{ if(ok){ if(ThreeApp.setTier)ThreeApp.setTier(QUALITY.tier); if(screen==='select')c3.style.display='block'; } });
+    if(ThreeApp.setTier)ThreeApp.setTier(QUALITY.tier);
     ThreeApp.initGame();
   }
 }

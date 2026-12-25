@@ -26,7 +26,7 @@ const send = (method, params = {}) => new Promise((res, rej) => { const myId = +
 const evalJs = async expr => { const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); return r.exceptionDetails ? { __exc: r.exceptionDetails.exception?.description || r.exceptionDetails.text } : r.result.value; };
 await send('Runtime.enable'); await send('Page.enable'); await sleep(900);
 for (let i = 0; i < 120; i++) { const ok = await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady)`); if (ok === true) break; await sleep(250); }
-const names = ['minion', 'bean', 'runner', 'monster'];
+const names = ['minion', 'bean', 'nailong', 'monster'];
 for (let i = 0; i < names.length; i++) {
   const dataUrl = await evalJs(`(function(){
     try{

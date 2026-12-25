@@ -1,5 +1,12 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v1.2（2026-12-25）：奶龙角色 + 画质/性能优化 + 夜空与草地改造
+
+- 新增第 5 个角色 **奶龙**（`game/assets/characters/nailong.glb`，700 KB，14,606 顶点 / 28,916 三角，单 mesh 顶点色 PBR，T-pose，1.0m 高），替换原「跑酷主角」；由 `tools/make_nailong_glb.py`（纯 Python 标准库、确定性）生成。卡片 `cards/nailong.png`（480×600 透明 PNG）。
+- Web 端：草丛加密加绿（168–236 簇/模块 + 有机草毯填充）、尖刺陷阱抬升为亮橙警示框铁板 + 高 33 单位亮钢刺并扩大触发距离；3D 白色实体云移除；夜空恢复原两层星点 + 三层彩色云霞（`FS_SKY`）并叠加写实双子座星团（18 颗真实星位 + 11 条骨架线，`FS_METEOR` 独立流星层）。
+- 性能：天空 FBO 缓存（移动端 0.62x@15Hz）、自适应 DPR（`QUALITY`/`__perf()`）、Three.js 三档画质（`A.setTier`：草密度/草叶投影/阴影尺寸与刷新频率/实例缓冲容量）、`instanceMatrix.updateRange` 增量上传、移动端关闭 `preserveDrawingBuffer`。
+- 回归：`three_anim_regression.mjs` 22/22、`three_bg_regression.mjs` 8/8、`char_switch_regression.mjs` 5/5。详见 `docs/CHARACTER_QA.md` 第 13–16 节。
+
 ## v1.1（2026-12-22）：模型归一化 + 动画 + 角色选择界面
 
 - 新增 Web 工程：`game/`（three.js + Canvas，含 46 关游戏本体与全部场景资产）。

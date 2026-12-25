@@ -158,3 +158,30 @@
 - **其余陷阱统一 PBR**：拉杆、摆动原木、旋转碎石、落石/炸弹、投射物、怪兽/重甲兽全部改为氧化铁/锈/风化木石/低饱和泥土毛皮，移除旧霓虹红橙 `DANGER` 与 `glowMats` 呼吸脉动。
 - **柔和环境光跟随**：key 光 2048 阴影贴图、ortho ±480/340/-260、bias -0.0004、normalBias 0.5、radius 3.5；`renderGame()` 每帧 key=`(camX+160,260,190)`、target=`(camX,0,0)`、强度 `0.90+0.06·sin(t·0.35)`，ACES exposure 0.82；接缝与低洼处自然形成柔和阴影；影棚切回原布光。
 - **验证**：`three_anim_regression.mjs` 22/22、`three_bg_regression.mjs` 8/8、`char_switch_regression.mjs` 5/5 全通过；`_grass_shots.mjs`、`_trap_shots.mjs` 无页面异常，无头 Edge 约 115 draw calls。游戏内实拍见 `game/tests/evidence/vis_grass_closeup.png`（近景地形模块/接缝/铁板/土坑/升起尖刺）、`vis_grass_near_spike_dust.png`（尘土粒子）、`vis_grass_spike_hidden.png`（隐藏态）、`vis_grasspbr_spikes.png`（常规关卡视角）。
+
+## 13. 夜空：深邃暗蓝黑 + 写实双子座星团 + 恢复彩色云霞（2026-12-25）
+- 夜空底色改为深邃暗蓝黑（`PAL.sky = #02040A → #0C1A30`，`WEATHER.dusk` 的 glow/fog/haze/cloud 同步冷蓝化），`html/body/#stage` 底色 `#03060d/#060b18`；月晕、流星、大气薄雾按深色底重新收紧。
+- 背景星点恢复为原有的**两层密度**（`step(mix(0.955,0.935,fl),h)` + 呼吸闪烁，与原版一致），不再额外加星；只在其上叠加双子座星团。
+- 双子座：`GEM_STARS`（18 颗 J2000 真实赤经/赤纬/视星等/色调，含 Pollux、Castor、Alhena、Tejat、Mebsuta、Wasat 等）、`GEM_LINES`（IAU 12 星 11 线骨架）、`GEM_GLSL`（切平面投影 `U0=0.365, V0=0.775, DV=0.0182, ASP=1.72`，置于云带之上的高空）。`gemStar()` 高斯核心 + 柔和光晕 + 仅亮星（inten>0.52）带极淡十字星芒，`gemLine()` 骨架线压到 0.075 强度；星团外仅保留一小片围绕星团的淡蓝紫薄雾（高斯衰减半径有限、强度 0.11）。
+- 彩色云霞恢复为原版三层体积云（`cloudNoise` 域扭曲 + 远景云带 `cp2` + 主云团 `cp/dLit` 自阴影 + 高空薄缕 `cp3`），`pPink/pOrange/pBlue/pPurple` 四色相渐变、云顶 `mix(白紫, pastel, 0.78)`、上限 0.84 不过曝。
+- 亮点着色器按性能需要拆成两层：`FS_SKY` 低频重绘到离屏 FBO 缓存，`FS_METEOR` 每帧加法混合叠加（流星保持流畅）。
+
+## 14. 画质清晰 + 移动端流畅优化（2026-12-25）
+用户反馈手机卡顿、要求画质更清晰流畅。改动只在渲染/质量层，物理与判定零改动：
+- **自适应分辨率**：`index.html` 新增 `QUALITY`（`qualityProfile / setQualityTier / commitQuality / updateQuality`，可通过 `window.__perf()` 查看）。桌面保持 1x–2.5x DPR 上限；移动端起始 `min(dpr,1.75)` 保证清晰，帧时间 EMA 超阈值时按 0.14 步长降到 0.62x 并自动降档，回稳后再逐级恢复（预热 1.6s、忽略切后台尖峰）。
+- **天空 FBO 缓存**：`drawSky()` 把整屏 fbm 云层按 `skyHz` 低频渲染到离屏纹理（移动端 0.62 倍分辨率 @15Hz，桌面 1x @30Hz）再 blit，流星独立成层每帧叠加；FBO 不可用时自动回退逐帧直渲。
+- **Three.js 档位**（`TIERS[0..2]`，`A.setTier()`）：桌面档=草地满密度/草叶投影/2048 阴影；移动档=草密度 0.74、草叶不投影、1024 阴影隔帧更新、dust 上限 160；低档=0.46/512 隔 3 帧。`InstancedMesh` 草叶缓冲按档位重建容量（桌面 bladeS/M/T/dry 98k/72k/36k/20k，移动 46k/34k/16k/9k），`endInst()` 用 `instanceMatrix.updateRange` 只上传已用实例。
+- 其他：移动端 `preserveDrawingBuffer:false`、`powerPreference:'high-performance'`；`texFrom` 各向异性提升到 `min(8, GPU 上限)`；天空/流星缓冲区按档位切换无重编译。
+- 验证：`window.__qualityProfile(true/false)` 在无头 Edge 切换档位 0 异常（`tier1 → grass 0.74 / shadowMap 1024 / bladeShadow false / skyScale 0.62 / skyHz 15`）；三个回归 22/22、8/8、5/5 全通过；`tests/_smoke.mjs`、`tests/_nailong_shots.mjs` 无页面异常。
+
+## 15. 奶龙替换跑酷主角（2026-12-25）
+- 新增确定性建模脚本 `tools/make_nailong_glb.py`（纯 Python 标准库，无第三方依赖）：单 mesh/单 primitive（POSITION/NORMAL/COLOR_0 线性顶点色 + uint16 索引）、PBR 材质（metallic 0 / roughness 0.58，无贴图）、Y 向上、正面 +Z、脚底 y=0、总高精确 1.000、左右镜像对称；14,606 顶点 / 28,916 三角 / 700,532 字节。T-pose 平举手臂（所有手臂顶点 y∈[0.423,0.519] 落于肩高带内），含大圆头、宽吻、大眼高光、橘眉、腮红、张口笑与舌、圆头橘角、奶油肚皮、短手短脚与橘爪、上翘橘尖尾、背刺。
+- `three-app.js`：`CHARS[2]` 改为 `{id:'nailong', name:'奶龙', file:'nailong.glb', card:'assets/characters/cards/nailong.png'}`；`RIGS.nailong = {crotchY:.155,hipY:.190,kneeY:.098,legX:.108,shoulderY:.470,armX0:.215,elbowX:.300,wristX:.360,armBand:.070,neckY:.590,spineY:.350,chestY:.440,waistY:.270,ankleY:.048,toeY:.015}`，复用 22 骨自动蒙皮与跑/跳/落地程序化姿态。
+- `index.html`：`CHAR_NAMES[2]='奶龙'`、`CHAR_CARDS[2]`、选择卡片文案「奶黄圆润 · 橘色小角 · 奶萌表情」；卡片缩略图 `cards/nailong.png`（480×600 透明 PNG，120,640 B）。
+- 回归：`three_anim_regression.mjs`（R0 四角色 22 骨、F1 四张卡片）、`char_switch_regression.mjs`（S3/S4 轮到/直达奶龙）全部通过；实拍 `tests/evidence/vis_nailong_select.png`、`vis_nailong_run.png`、`vis_nailong_jump.png`。
+
+## 16. 草丛更绿更茂密 + 地刺非常明显 + 去掉 3D 白色固体云（2026-12-25）
+- **草地**：草叶色板改为鲜绿 `#2f8a22/#3fa02e/#55b53c/#28761d/#6cc94e`，`bladeMat` 底色 `#ccf4ae`、`makeGrassPBR` 基底 `#428436/#30682c/#6ea64a`、地形三变体染色 `#c6f2a4/#b4e892/#d4fab6`；桌面密度 168–236 簇/模块（每簇 5–8 片）、缝隙短草 56–94 根/模块，枯草占比降到 5.5%，雏菊 7–12 朵。
+- **尖刺陷阱**：警示台面抬升到 `deckTop = base + 1.7`（高于地形模块 ±1.3 起伏，不被草丛埋没），陷阱横向范围（`tr.w/2+8.5`）清草露出铁板；铁板加宽到 `tr.w+4.6`，铁面提亮 `#e6dac2`，四边改为无贴图亮赭橙警示框 `#ff8a26`（自发光 0.55 恒亮）；钢刺高 `tr.h+11=33`、宽 `tr.w+3.2`，顶点色渐变改为 `u^1.9`（大部分为磨亮钢尖 `#f5f0e4`）+ 冷月自发光 `0x4a5878×0.24`；触发距离放宽到 250px（维持 295px），升起时间 0.15s、回落 0.5s，并在 380px 内铁板先微掀 0.07rad 作为预兆；碰撞宽仍为 `tr.w+2`，`getSpikeTriangles/getSpikeHitbox` 未改。
+- **3D 白色固体云全部移除**：删除 `renderGame()` 的 3D 云循环、`restyleClouds()`、云材质染色逻辑；彩云仅由天空着色器绘制。
+- 实拍：`tests/evidence/vis_grass_closeup.png`（近景密草+雏菊+高耸亮钢尖刺）、`vis_grass_gameplay.png`、`vis_grass_near_spike_up.png`（常规机位）、`vis_grass_near_spike_dust.png`、`vis_grass_spike_hidden.png`；`tests/_smoke.mjs` 无异常、`three_bg_regression.mjs` 8/8。
