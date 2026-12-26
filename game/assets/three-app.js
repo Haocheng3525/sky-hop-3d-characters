@@ -22,11 +22,12 @@
     return navigator.maxTouchPoints>0&&!!(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches);
   }
   const MOBILE=detectMobile();
-  // 画质档位：2=桌面高画质（草地全密度+草叶投影+2048 阴影）；1=移动端默认（草密度 60%、草叶不投影、1024 隔帧阴影）；0=移动端低档
+  // 画质档位：2=桌面高画质（草地全密度、地形/角色 1024 阴影隔帧刷新）；1=移动端/中等（草密度 78%，1024 每 3 帧）；0=低档
+  // 草叶一律不参与投影/接收阴影视图（草叶上亿级阴影采样是主要瓶颈，改由地形 AO+顶点色承担层次）
   const TIERS={
-    2:{grass:1.00, fill:1.00, leafMin:5, leafSpan:4, bladeShadow:true,  shadowMap:2048, shadowEvery:1, flower:1.15, dustMax:240},
-    1:{grass:0.74, fill:0.74, leafMin:4, leafSpan:3, bladeShadow:false, shadowMap:1024, shadowEvery:2, flower:1.0,  dustMax:160},
-    0:{grass:0.46, fill:0.48, leafMin:3, leafSpan:2, bladeShadow:false, shadowMap:512,  shadowEvery:3, flower:0.75, dustMax:100}
+    2:{grass:1.00, fill:1.00, leafMin:5, leafSpan:4, bladeShadow:false, shadowMap:1024, shadowEvery:2, flower:1.05, dustMax:240},
+    1:{grass:0.78, fill:0.78, leafMin:4, leafSpan:3, bladeShadow:false, shadowMap:1024, shadowEvery:3, flower:0.95, dustMax:160},
+    0:{grass:0.52, fill:0.52, leafMin:3, leafSpan:2, bladeShadow:false, shadowMap:512,  shadowEvery:4, flower:0.75, dustMax:100}
   };
   const A={ready:false,error:null,looks:CHARS,chars:[],scene:null,renderer:null,mobile:MOBILE,tier:MOBILE?1:2,
            loader:new THREE.GLTFLoader(),_jumpTimer:0,_lastT:0,_selected:0,_frame:0};
@@ -327,7 +328,7 @@
     }
     if(A.renderer) A.renderer.shadowMap.autoUpdate=(T.shadowEvery<=1);
     A._shadowEvery=T.shadowEvery;
-    applyBladeCaps();
+    clearPlatformCache();          // 档位变化时静态草地平台按新密度重建（按需、不逐帧）
     A._tierApplied=t;
     return T;
   };
@@ -337,15 +338,15 @@
     if(A._promise) return A._promise;
     A._promise=(async()=>{
       try{
-        // 移动端不保留绘图缓冲（省一次整帧拷贝）；桌面保留以兼容卡片缩略图导出
+        // 不保留绘图缓冲（每帧由我们自行清屏重绘，保留只会让浏览器多做一次整帧拷贝，桌面端开销明显）
         A.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,
-          powerPreference:'high-performance',preserveDrawingBuffer:!MOBILE});
+          powerPreference:'high-performance',preserveDrawingBuffer:false});
         A.renderer.setPixelRatio(1);
         A.renderer.outputEncoding=THREE.sRGBEncoding;
         A.renderer.toneMapping=THREE.ACESFilmicToneMapping;
         A.renderer.toneMappingExposure=0.82;
         A.renderer.shadowMap.enabled=true;
-        A.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+        A.renderer.shadowMap.type=THREE.PCFShadowMap;
         A.renderer.autoClear=false;
         A.maxAniso=Math.min(16,(A.renderer.capabilities&&A.renderer.capabilities.getMaxAnisotropy)?A.renderer.capabilities.getMaxAnisotropy():4);
         const pmrem=new THREE.PMREMGenerator(A.renderer);
@@ -403,7 +404,7 @@
       A._hemiLight.color.set(0xa8b8e8); A._hemiLight.groundColor.set(0x241c34);
       A._hemiLight.intensity=0.35;
     }
-    r.setSize(W,H,false);
+    if(A._rw!==W||A._rh!==H){ r.setSize(W,H,false); A._rw=W; A._rh=H; }
     r.setScissorTest(true);
     r.setClearColor(0x0e0e17,1);
     r.setViewport(0,0,W,H); r.setScissor(0,0,W,H);
@@ -857,21 +858,18 @@
       templates.push({key:'terr'+v+'_'+m,g:grp});
     }
     const bladeG=makeBladeGeom(), leafG=makeLeafGeom();
-    const bladeMat=new THREE.MeshStandardMaterial({color:0xccf4ae,vertexColors:true,roughness:.88,metalness:0,
-      envMapIntensity:.10,side:THREE.DoubleSide});
-    const dryMat=new THREE.MeshStandardMaterial({color:0xa58b56,vertexColors:true,roughness:.96,
-      metalness:0,envMapIntensity:.08,side:THREE.DoubleSide});
-    const pebbleMat=new THREE.MeshStandardMaterial({color:0x8a887f,roughness:.82,metalness:0,
-      envMapIntensity:.14,flatShading:true});
-    const leafMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,metalness:0,
-      envMapIntensity:.08,side:THREE.DoubleSide});
-    const decalMat=new THREE.MeshStandardMaterial({color:0x3e2f22,roughness:.98,metalness:0,
+    const bladeMat=new THREE.MeshLambertMaterial({color:0xccf4ae,vertexColors:true,side:THREE.DoubleSide});
+    const dryMat=new THREE.MeshLambertMaterial({color:0xa58b56,vertexColors:true,side:THREE.DoubleSide});
+    const pebbleMat=new THREE.MeshLambertMaterial({color:0x8a887f,flatShading:true});
+    const leafMat=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
+    const decalMat=new THREE.MeshLambertMaterial({color:0x3e2f22,
       transparent:true,opacity:.50,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
-    const trampleMat=new THREE.MeshStandardMaterial({color:0x2e251b,roughness:.85,metalness:0,
+    const trampleMat=new THREE.MeshLambertMaterial({color:0x2e251b,
       transparent:true,opacity:.42,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
-    const flowerMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.74,metalness:0,
-      envMapIntensity:.22,side:THREE.DoubleSide});
-    const dustMat=new THREE.MeshStandardMaterial({color:0xc4b49b,roughness:1,metalness:0,
+    const flowerMat=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
+    const flowerCoreMat=new THREE.MeshLambertMaterial({color:0xffd23e,side:THREE.DoubleSide});
+    const stemMat=new THREE.MeshLambertMaterial({color:0x5c7d46,side:THREE.DoubleSide});
+    const dustMat=new THREE.MeshLambertMaterial({color:0xc4b49b,
       transparent:true,opacity:.44,depthWrite:false,flatShading:true});
     const mk=(geom,mat,cap,castShadow)=>{
       const im=new THREE.InstancedMesh(geom,mat,cap);
@@ -915,41 +913,208 @@
           map:PBR.soil.map,roughnessMap:PBR.soil.roughnessMap,normalMap:PBR.soil.normalMap,
           color:0x2d2118,roughness:.97,metalness:0,envMapIntensity:.06})));
         return {key:'pitRim',g}; })(),
-      bladeS:null, bladeM:null, bladeT:null, dry:null, _bladeDefs:null,
-      pebble:mk(new THREE.DodecahedronGeometry(.5,0),pebbleMat,700,true),
-      leaf:mk(leafG,leafMat,900,true),
-      dirt:mk(new THREE.CircleGeometry(.5,7),decalMat,600,false),
-      trample:mk(new THREE.CircleGeometry(.5,8),trampleMat,350,false),
-      flower:mk(makeDaisyGeom(),flowerMat,1600,false),
-      flowerCore:mk(new THREE.CircleGeometry(.18,7),
-        new THREE.MeshStandardMaterial({color:0xffd23e,roughness:.70,metalness:0,
-          envMapIntensity:.20,side:THREE.DoubleSide}),1600,false),
-      flowerStem:mk(bladeG,new THREE.MeshStandardMaterial({color:0x5c7d46,
-        roughness:.92,metalness:0,envMapIntensity:.10,side:THREE.DoubleSide}),1600,false),
+      // 静态平台构建素材（几何/材质共享，按平台实例化一次）
+      kit:{
+        S:[bladeG,bladeMat], M:[bladeG,bladeMat], T:[bladeG,bladeMat], dry:[bladeG,dryMat],
+        pebble:[new THREE.DodecahedronGeometry(.5,0),pebbleMat],
+        leaf:[leafG,leafMat],
+        dirt:[new THREE.CircleGeometry(.5,7),decalMat],
+        trample:[new THREE.CircleGeometry(.5,8),trampleMat],
+        flower:[makeDaisyGeom(),flowerMat],
+        flowerCore:[new THREE.CircleGeometry(.18,7),flowerCoreMat],
+        flowerStem:[bladeG,stemMat],
+        terr:templates.map(t=>t.g.children[0])
+      },
       dust:mk(new THREE.IcosahedronGeometry(.5,0),dustMat,480,false)
     };
-    DECO._bladeDefs={bladeS:[bladeG,bladeMat],bladeM:[bladeG,bladeMat],bladeT:[bladeG,bladeMat],dry:[bladeG,dryMat]};
-    applyBladeCaps();
   }
-  // 草叶实例缓冲按档位分配容量：移动端逐帧上传的实例矩阵远小于桌面，降低带宽与内存
-  const BLADE_CAPS={
-    2:{bladeS:98000,bladeM:72000,bladeT:36000,dry:20000},
-    1:{bladeS:46000,bladeM:34000,bladeT:16000,dry:9000},
-    0:{bladeS:20000,bladeM:14000,bladeT:7000,dry:4000}
-  };
-  function applyBladeCaps(){
-    if(!DECO||!DECO._bladeDefs) return;
-    const caps=BLADE_CAPS[A.tier]||BLADE_CAPS[2], T=TIERS[A.tier];
-    for(const name in DECO._bladeDefs){
-      const cap=caps[name], old=DECO[name];
-      if(old&&old.instanceMatrix&&old.instanceMatrix.count===cap){ old.castShadow=T.bladeShadow; continue; }
-      if(old){ A.gameRoot.remove(old); if(old.dispose) old.dispose(); }
-      const def=DECO._bladeDefs[name];
-      const im=new THREE.InstancedMesh(def[0],def[1],cap);
-      im.count=0; im.frustumCulled=false; im.castShadow=T.bladeShadow; im.receiveShadow=true;
-      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.setColorAt(0,new THREE.Color(0xffffff));
-      A.gameRoot.add(im); DECO[name]=im;
+  // ---------- 静态草地平台缓存：每块平台的地形模块/草丛/花/石子/落叶只构建一次 ----------
+  // 原实现每帧重建整屏约 10 万草叶实例并整块上传 GPU，是桌面/手机卡顿的主因。
+  // 现在按平台惰性构建、缓存并复用（StaticDrawUsage 只上传一次），每帧只切换可见性 + 更新动态物件。
+  const platCache=new Map();          // platformIndex -> {grp, cx}
+  let platLevelKey=null, platQueue=[], platTrapClear=null, platTierRef=-1;
+  const _bm=new THREE.Matrix4(), _bp=new THREE.Vector3(), _bq=new THREE.Quaternion(),
+        _bs=new THREE.Vector3(), _be=new THREE.Euler(), _bc=new THREE.Color();
+  function clearPlatformCache(){
+    if(platCache.size&&A.gameRoot){
+      for(const rec of platCache.values()) A.gameRoot.remove(rec.grp);
+    }
+    platCache.clear(); platLevelKey=null; platQueue=[]; platTrapClear=null; platTierRef=-1;
+  }
+  function bucketPush(b, x,y,z, sx,sy,sz, rx,ry,rz, col){
+    _bp.set(x,y,z); _be.set(rx||0,ry||0,rz||0); _bq.setFromEuler(_be); _bs.set(sx,sy,sz);
+    _bm.compose(_bp,_bq,_bs);
+    const e=_bm.elements, m=b.m;
+    m.push(e[0],e[1],e[2],e[3],e[4],e[5],e[6],e[7],e[8],e[9],e[10],e[11],e[12],e[13],e[14],e[15]);
+    if(col!==undefined){ _bc.set(col); b.c.push(_bc.r,_bc.g,_bc.b); } else { b.c.push(1,1,1); }
+    b.n++;
+  }
+  const grassGreens=[0x2f8a22,0x3fa02e,0x55b53c,0x28761d,0x6cc94e];
+  const dryTints=[0xb59b68,0xa58b56,0xc2a876];
+  function buildPlatform(st, pi, T, trapClear){
+    const r=st.platforms[pi], K=DECO.kit, cx=r.x+r.w/2, top=WY(r.y), h=Math.max(18,r.h), seed=Math.round(r.x*3+r.y);
+    const grp=new THREE.Group(); grp.matrixAutoUpdate=false;
+    const buckets=new Map();
+    const B=k=>{ let b=buckets.get(k); if(!b){ const d=K[k]; b={geom:d[0],mat:d[1],m:[],c:[],n:0}; buckets.set(k,b); } return b; };
+    const inTrap=x=>{ for(let i=0;i<trapClear.length;i++) if(Math.abs(x-trapClear[i][0])<trapClear[i][1]) return true; return false; };
+    // 深色土基 + 接缝土芯（模板克隆，几何/材质共享）
+    const baseTpl=A.models.plat;
+    if(baseTpl){
+      const wrap=new THREE.Group(); wrap.add(baseTpl.g.clone(true));
+      const sx=r.w/baseTpl.size[0], sy=h/baseTpl.size[1], sz=Math.min(sx,sy)*1.3;
+      wrap.position.set(cx,top-h-3.5,0);
+      wrap.scale.set(sx,sy,Math.min(sz,62/A.models.plat.size[2]));
+      wrap.traverse(n=>{ if(n.isMesh){ n.castShadow=false; n.receiveShadow=true; } });
+      grp.add(wrap);
+    }
+    {
+      const wrap=new THREE.Group(); wrap.add(DECO.soilCoreTpl.g.clone(true));
+      wrap.position.set(cx,top-6.5,0); wrap.scale.set(r.w-8,8,48);
+      wrap.traverse(n=>{ if(n.isMesh){ n.castShadow=false; n.receiveShadow=true; } });
+      grp.add(wrap);
+    }
+    const rows=[{z:-21,depth:21,inset:.09},{z:0,depth:23,inset:.015},{z:21,depth:21,inset:.09}];
+    for(let ri=0;ri<rows.length;ri++){
+      const row=rows[ri], x0=r.x+row.inset*r.w, x1=r.x+r.w-row.inset*r.w;
+      let px=x0, col=0;
+      while(px<x1-6){
+        const rndA=hsh(seed,ri,col), rndB=hsh(seed+7,ri,col+31);
+        const mw=Math.min(x1-px,52+rndA*18);
+        const gap=2.2+rndB*2.0;                     // 自然不均匀接缝 2.2–4.2
+        const mx=px+mw*.5;
+        const modH=8.5+rndB*2.0;
+        const dy=(hsh(seed+19,ri,col)-.5)*2.6;      // 相邻模块 ±1.3 高差
+        const yaw=(hsh(seed+23,ri,col)-.5)*.018, tilt=(hsh(seed+29,ri,col)-.5)*.010;
+        const variant=Math.floor(hsh(seed+37,ri,col)*6), matIdx=Math.floor(hsh(seed+41,ri,col)*3);
+        const tsrc=K.terr[variant*3+matIdx];
+        const tm=new THREE.Mesh(tsrc.geometry,tsrc.material);
+        tm.position.set(mx,top+dy,row.z); tm.scale.set(mw,modH,row.depth); tm.rotation.set(tilt,yaw,0);
+        tm.castShadow=true; tm.receiveShadow=true; tm.updateMatrix(); tm.matrixAutoUpdate=false;
+        grp.add(tm);
+        // 高密度自然草毯：168–236 簇/模块，每簇 4–8 片扇形散开
+        const nTufts=Math.round((168+Math.floor(hsh(seed+43,ri,col)*68))*T.grass);
+        for(let b=0;b<nTufts;b++){
+          const a=hsh(mx*3+ri,col,b), c=hsh(mx*3+ri,col+53,b), d=hsh(mx*3+ri,col+97,b);
+          const hd=hsh(mx*3+ri,col+131,b), ha=hsh(mx*3+ri,col+173,b);
+          const tx=px+2+a*(mw-4), tz=row.z+(c-.5)*row.depth*.90;
+          if(trapClear.length&&inTrap(tx)) continue;
+          const bevel=Math.min(1,Math.min((tx-px)/mw,(px+mw-tx)/mw)*4.5,
+            Math.min((tz-(row.z-row.depth*.5))/row.depth,(row.z+row.depth*.5-tz)/row.depth)*4.5);
+          const ty=top+dy-(1-bevel)*.6+(d-.5)*.8;
+          // 短 3–5 / 中 6–9 / 长 10–14（长草仅占 12%）
+          const th=hd<.12?10+hd*33:(hd<.52?6+(hd-.12)/.4*3:3+(hd-.52)/.48*2);
+          const bk=hd<.12?'T':(hd<.52?'M':'S');
+          const nLeaf=T.leafMin+Math.floor(ha*T.leafSpan), baseYaw=a*6.28;
+          const tuftTint=grassGreens[Math.floor(hsh(mx+col,b,11)*grassGreens.length)];
+          for(let j=0;j<nLeaf;j++){
+            const j1=hsh(tx+j,ri,b), j2=hsh(tx+j,col+7,b), j3=hsh(tx+j,ri+19,b);
+            const ang=baseYaw+(j/nLeaf-.5)*1.4+(j1-.5)*.35;
+            const spread=.7+j2*1.5;
+            const lx=tx+Math.cos(ang)*spread, lz=tz+Math.sin(ang)*spread*.75;
+            const lh=th*(.78+j3*.38);
+            const lean=(j2-.5)*.52;
+            const isDry=j3<.055;
+            bucketPush(B(isDry?'dry':bk),lx,ty,lz,1.2+j1*1.3,lh,1,
+              lean,ang,lean*.5,isDry?dryTints[j%dryTints.length]:tuftTint);
+          }
+        }
+        // 缝隙短草填充（2–4 单位）：填满草簇空隙，形成连续密实草毯
+        const nFill=Math.round((56+Math.floor(hsh(seed+151,ri,col)*38))*T.fill);
+        for(let b=0;b<nFill;b++){
+          const a=hsh(mx+197,col,b), c=hsh(mx+197,col+31,b), d=hsh(mx+197,col+67,b);
+          const fx=px+1.5+a*(mw-3), fz=row.z+(c-.5)*row.depth*.94;
+          if(trapClear.length&&inTrap(fx)) continue;
+          const fb=top+dy-.2+(d-.5)*.5;
+          bucketPush(B('S'),fx,fb,fz,.8+a*.8,2+d*2,1,(c-.5)*.3,a*6.28,0,
+            grassGreens[Math.floor(d*grassGreens.length)]);
+        }
+        // 小石块 / 落叶 / 泥土斑块 / 踩踏压痕（草丛间隙可见）
+        for(let b=0;b<2;b++){
+          const a=hsh(mx+29,col,b), c=hsh(mx+29,col+17,b);
+          bucketPush(B('pebble'),px+3+a*(mw-6),top+dy+.3,row.z+(c-.5)*row.depth*.78,
+            1.6+a*2.4,1+a*1.2,1.4+a*2.0,0,a*6.28,0,0xb3b0a6);
+        }
+        for(let b=0;b<3;b++){
+          const a=hsh(mx+47,col,b), c=hsh(mx+47,col+23,b);
+          bucketPush(B('leaf'),px+3+a*(mw-6),top+dy+.45,row.z+(c-.5)*row.depth*.8,
+            3+a*3,1,2+a*2,(c-.5)*.2,a*6.28,(a-.5)*.3,
+            b%2?0x8a6a3c:0x6f4c2a);
+        }
+        if(hsh(seed+59,ri,col)<.80){
+          const a=hsh(mx+71,col,1), c=hsh(mx+71,col,2);
+          bucketPush(B('dirt'),px+mw*(.2+a*.6),top+dy+.18,row.z+(c-.5)*row.depth*.6,
+            7+a*9,1,5+c*7,-Math.PI/2,a*6.28,0);
+        }
+        if(hsh(seed+67,ri,col)<.42){
+          const a=hsh(mx+83,col,1);
+          bucketPush(B('trample'),px+mw*(.35+a*.3),top+dy+.22,row.z+1,
+            9+a*7,1,6+a*4,-Math.PI/2,a*6.28,0);
+        }
+        // 小型五瓣野花：花茎略高、花头从草丛中明显挤出（白/淡黄/淡紫 + 暖黄花心）
+        const petalTints=[0xffffff,0xfff3b8,0xeadcff];
+        const nFlower=Math.max(4,Math.round((8+Math.floor(hsh(seed+73,ri,col)*5))*T.flower));
+        for(let b=0;b<nFlower;b++){
+          const a=hsh(mx+91,col,b), c=hsh(mx+91,col+13,b), d=hsh(mx+91,col+29,b);
+          const fx=px+3+a*(mw-6), fz=row.z+(c-.5)*row.depth*.78;
+          const stemH=10+d*6, fb=top+dy+.1, fy=fb+stemH;
+          const sc=3.1+d*1.4, yaw=a*6.28;
+          bucketPush(B('flowerStem'),fx,fb,fz,.75,stemH,1,(c-.5)*.16,yaw,0,0x5e9c48);
+          bucketPush(B('flower'),fx,fy,fz,sc,sc,sc,-Math.PI/2+.28,yaw,0,petalTints[b%petalTints.length]);
+          bucketPush(B('flowerCore'),fx,fy+.10,fz,sc*.9,sc*.9,sc*.9,-Math.PI/2+.28,yaw,0);
+        }
+        px+=mw+gap; col++;
+      }
+    }
+    // 实例化缓冲：精确容量、静态上传一次（不再逐帧重传）
+    for(const [k,b] of buckets){
+      if(!b.n) continue;
+      const im=new THREE.InstancedMesh(b.geom,b.mat,b.n);
+      im.instanceMatrix=new THREE.InstancedBufferAttribute(new Float32Array(b.m),16);
+      im.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      im.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(b.c),3);
+      im.instanceColor.setUsage(THREE.StaticDrawUsage);
+      im.count=b.n; im.frustumCulled=false; im.castShadow=false; im.receiveShadow=false;
+      im.matrixAutoUpdate=false;
+      grp.add(im);
+    }
+    A.gameRoot.add(grp);
+    platCache.set(pi,{grp,cx});
+    return grp;
+  }
+  function ensurePlatforms(st, camX, T){
+    if(platLevelKey!==st.level||platTierRef!==A.tier){
+      clearPlatformCache();
+      platLevelKey=st.level; platTierRef=A.tier;
+      platTrapClear=[];
+      for(const sp of (st.level.spikes||[])) for(const tr of getSpikeTriangles(sp)) platTrapClear.push([tr.x+tr.w/2, tr.w/2+8.5]);
+      const n=st.platforms.length, order=[];
+      for(let i=0;i<n;i++) order.push(i);
+      order.sort((a,b)=>{
+        const ra=st.platforms[a], rb=st.platforms[b];
+        return Math.abs(ra.x+ra.w/2-camX)-Math.abs(rb.x+rb.w/2-camX);
+      });
+      platQueue=order;
+    }
+    const tc=platTrapClear||[];
+    // 视野内（含前方 700 单位预取）平台立即构建
+    for(let i=0;i<st.platforms.length;i++){
+      const r=st.platforms[i], cx=r.x+r.w/2;
+      if(r._gone){ const rec=platCache.get(i); if(rec) rec.grp.visible=false; continue; }
+      const rec=platCache.get(i);
+      if(rec){ rec.grp.visible=visible(cx,camX,180); continue; }
+      if(visible(cx,camX,700)) buildPlatform(st,i,T,tc);
+    }
+    // 其余平台按 4ms/帧 预算后台补齐（整关建完后续奔跑零构建）
+    const now=()=>(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
+    const t0=now();
+    for(let q=platQueue.length-1;q>=0;q--){
+      const i=platQueue[q];
+      if(platCache.has(i)){ platQueue.splice(q,1); continue; }
+      if(now()-t0>4) break;
+      const r=st.platforms[i];
+      if(r._gone) continue;
+      buildPlatform(st,i,T,tc);
+      platQueue.splice(q,1);
     }
   }
   const _pm=new THREE.Matrix4(), _pp=new THREE.Vector3(), _pq=new THREE.Quaternion(),
@@ -1081,14 +1246,14 @@
       A._hemiLight.color.set(0x8ea4dc); A._hemiLight.groundColor.set(0x121828);
       A._hemiLight.intensity=.50+.02*Math.sin(t*.27+1);
     }
-    r.setSize(W,H,false);
+    if(A._rw!==W||A._rh!==H){ r.setSize(W,H,false); A._rw=W; A._rh=H; }
     // 叠层画布开着 preserveDrawingBuffer:autoClear=false：每帧必须清颜色为全透明，
     // 否则上一帧人物/平台残影累计，遮住底层的天空与背景
     r.setScissorTest(false); r.setClearColor(0x000000,0);
     r.setViewport(0,0,W,H); r.setScissor(0,0,W,H);
     r.clear(true,true,true);
     flush();
-    for(const k in DECO) if(DECO[k]&&DECO[k].isInstancedMesh) DECO[k].count=0;
+    if(DECO.dust) DECO.dust.count=0;
     if(st.level!==trapLevelRef){ trapStates.clear(); dusts.length=0; trapLevelRef=st.level; }
     gameCam.aspect=W/H;
     gameCam.position.set(opt.eye[0],opt.eye[1],opt.eye[2]);
@@ -1096,113 +1261,9 @@
     gameCam.updateProjectionMatrix();
     // 3D 白色实体云已全部去掉：彩色云霞仅由天空着色器绘制，夜空更通透、主体更突出
 
-    // 陷阱区清草范围：让警示铁板与升起的铁刺不被茂密草丛遮挡
-    const trapClear=[];
-    for(const sp of (st.level.spikes||[])){
-      for(const tr of getSpikeTriangles(sp)) trapClear.push([tr.x+tr.w/2, tr.w/2+8.5]);
-    }
-    const inTrap=x=>{ for(let i=0;i<trapClear.length;i++) if(Math.abs(x-trapClear[i][0])<trapClear[i][1]) return true; return false; };
-
-    // 草地地形模块：每块独立起伏、不规则自然接缝、草丝/枯草/碎石/落叶/泥土/踩踏压痕
+    // 静态草地平台（地形模块/草丛/花/石子）按平台缓存构建一次，之后每帧仅切换可见性
     const T=TIERS[A.tier]||TIERS[2];
-    const grassGreens=[0x2f8a22,0x3fa02e,0x55b53c,0x28761d,0x6cc94e];
-    const dryTints=[0xb59b68,0xa58b56,0xc2a876];
-    for(const r of st.platforms){
-      if(r._gone||!visible(r.x+r.w/2,camX,160)) continue;
-      const cx=r.x+r.w/2, top=WY(r.y), h=Math.max(18,r.h), seed=Math.round(r.x*3+r.y);
-      // 深色土基与接缝填充（略低于模块顶面，接缝/低洼处露出暗土与柔和阴影）
-      const base=put('plat',cx,top-h-3.5,0,r.w,h);
-      if(base) base.scale.z=Math.min(base.scale.z,62/A.models.plat.size[2]); // 土基深度贴合地形模块带
-      putTpl(DECO.soilCoreTpl,cx,top-6.5,0,r.w-8,8,48);
-      const rows=[{z:-21,depth:21,inset:.09},{z:0,depth:23,inset:.015},{z:21,depth:21,inset:.09}];
-      for(let ri=0;ri<rows.length;ri++){
-        const row=rows[ri], x0=r.x+row.inset*r.w, x1=r.x+r.w-row.inset*r.w;
-        let px=x0, col=0;
-        while(px<x1-6){
-          const rndA=hsh(seed,ri,col), rndB=hsh(seed+7,ri,col+31);
-          const mw=Math.min(x1-px,52+rndA*18);
-          const gap=2.2+rndB*2.0;                     // 自然不均匀接缝 2.2–4.2
-          const mx=px+mw*.5;
-          const modH=8.5+rndB*2.0;
-          const dy=(hsh(seed+19,ri,col)-.5)*2.6;      // 相邻模块 ±1.3 高差
-          const yaw=(hsh(seed+23,ri,col)-.5)*.018, tilt=(hsh(seed+29,ri,col)-.5)*.010;
-          const variant=Math.floor(hsh(seed+37,ri,col)*6), matIdx=Math.floor(hsh(seed+41,ri,col)*3);
-          putTpl(DECO.templates[variant*3+matIdx],mx,top+dy,row.z,mw,modH,row.depth,tilt,yaw,0);
-          // 高密度自然草毯：110–150 簇/模块，每簇 4–7 片扇形散开，仍保留接缝与局部压痕层次
-          const nTufts=Math.round((168+Math.floor(hsh(seed+43,ri,col)*68))*T.grass);
-          for(let b=0;b<nTufts;b++){
-            const a=hsh(mx*3+ri,col,b), c=hsh(mx*3+ri,col+53,b), d=hsh(mx*3+ri,col+97,b);
-            const hd=hsh(mx*3+ri,col+131,b), ha=hsh(mx*3+ri,col+173,b);
-            const tx=px+2+a*(mw-4), tz=row.z+(c-.5)*row.depth*.90;
-            if(trapClear.length&&inTrap(tx)) continue;
-            const bevel=Math.min(1,Math.min((tx-px)/mw,(px+mw-tx)/mw)*4.5,
-              Math.min((tz-(row.z-row.depth*.5))/row.depth,(row.z+row.depth*.5-tz)/row.depth)*4.5);
-            const ty=top+dy-(1-bevel)*.6+(d-.5)*.8;
-            // 短 3–5 / 中 6–9 / 长 10–14（长草仅占 12%）
-            const th=hd<.12?10+hd*33:(hd<.52?6+(hd-.12)/.4*3:3+(hd-.52)/.48*2);
-            const mesh=hd<.12?DECO.bladeT:(hd<.52?DECO.bladeM:DECO.bladeS);
-            const nLeaf=T.leafMin+Math.floor(ha*T.leafSpan), baseYaw=a*6.28;
-            const tuftTint=grassGreens[Math.floor(hsh(mx+col,b,11)*grassGreens.length)];
-            for(let j=0;j<nLeaf;j++){
-              const j1=hsh(tx+j,ri,b), j2=hsh(tx+j,col+7,b), j3=hsh(tx+j,ri+19,b);
-              const ang=baseYaw+(j/nLeaf-.5)*1.4+(j1-.5)*.35;
-              const spread=.7+j2*1.5;
-              const lx=tx+Math.cos(ang)*spread, lz=tz+Math.sin(ang)*spread*.75;
-              const h=th*(.78+j3*.38);
-              const lean=(j2-.5)*.52;
-              const isDry=j3<.055;
-              inst(isDry?DECO.dry:mesh,lx,ty,lz,1.2+j1*1.3,h,1,
-                lean,ang,lean*.5,isDry?dryTints[j%dryTints.length]:tuftTint);
-            }
-          }
-          // 缝隙短草填充（2–4 单位）：填满草簇空隙，形成连续密实草毯
-          const nFill=Math.round((56+Math.floor(hsh(seed+151,ri,col)*38))*T.fill);
-          for(let b=0;b<nFill;b++){
-            const a=hsh(mx+197,col,b), c=hsh(mx+197,col+31,b), d=hsh(mx+197,col+67,b);
-            const fx=px+1.5+a*(mw-3), fz=row.z+(c-.5)*row.depth*.94;
-            if(trapClear.length&&inTrap(fx)) continue;
-            const fb=top+dy-.2+(d-.5)*.5;
-            inst(DECO.bladeS,fx,fb,fz,.8+a*.8,2+d*2,1,(c-.5)*.3,a*6.28,0,
-              grassGreens[Math.floor(d*grassGreens.length)]);
-          }
-          // 小石块 / 落叶 / 泥土斑块 / 踩踏压痕（草丛间隙可见）
-          for(let b=0;b<2;b++){
-            const a=hsh(mx+29,col,b), c=hsh(mx+29,col+17,b);
-            inst(DECO.pebble,px+3+a*(mw-6),top+dy+.3,row.z+(c-.5)*row.depth*.78,
-              1.6+a*2.4,1+a*1.2,1.4+a*2.0,0,a*6.28,0,0xb3b0a6);
-          }
-          for(let b=0;b<3;b++){
-            const a=hsh(mx+47,col,b), c=hsh(mx+47,col+23,b);
-            inst(DECO.leaf,px+3+a*(mw-6),top+dy+.45,row.z+(c-.5)*row.depth*.8,
-              3+a*3,1,2+a*2,(c-.5)*.2,a*6.28,(a-.5)*.3,
-              b%2?0x8a6a3c:0x6f4c2a);
-          }
-          if(hsh(seed+59,ri,col)<.80){
-            const a=hsh(mx+71,col,1), c=hsh(mx+71,col,2);
-            inst(DECO.dirt,px+mw*(.2+a*.6),top+dy+.18,row.z+(c-.5)*row.depth*.6,
-              7+a*9,1,5+c*7,-Math.PI/2,a*6.28,0);
-          }
-          if(hsh(seed+67,ri,col)<.42){
-            const a=hsh(mx+83,col,1);
-            inst(DECO.trample,px+mw*(.35+a*.3),top+dy+.22,row.z+1,
-              9+a*7,1,6+a*4,-Math.PI/2,a*6.28,0);
-          }
-          // 小型五瓣野花：6–10 朵/模块，花茎略高、花头从草丛中明显挤出（白/淡黄/淡紫 + 暖黄花心）
-          const petalTints=[0xffffff,0xfff3b8,0xeadcff];
-          const nFlower=Math.max(4,Math.round((8+Math.floor(hsh(seed+73,ri,col)*5))*T.flower));
-          for(let b=0;b<nFlower;b++){
-            const a=hsh(mx+91,col,b), c=hsh(mx+91,col+13,b), d=hsh(mx+91,col+29,b);
-            const fx=px+3+a*(mw-6), fz=row.z+(c-.5)*row.depth*.78;
-            const stemH=10+d*6, fb=top+dy+.1, fy=fb+stemH;
-            const sc=3.1+d*1.4, yaw=a*6.28;
-            inst(DECO.flowerStem,fx,fb,fz,.75,stemH,1,(c-.5)*.16,yaw,0,0x5e9c48);
-            inst(DECO.flower,fx,fy,fz,sc,sc,sc,-Math.PI/2+.28,yaw,0,petalTints[b%petalTints.length]);
-            inst(DECO.flowerCore,fx,fy+.10,fz,sc*.9,sc*.9,sc*.9,-Math.PI/2+.28,yaw,0);
-          }
-          px+=mw+gap; col++;
-        }
-      }
-    }
+    ensurePlatforms(st,camX,T);
 
     // 翻转石桥 / 梯子 / 开关 / 门 / 推石（风化木石与暗铁）
     const IRON=PBR_STYLES.iron, IRON_DK=PBR_STYLES.ironDark, SPIKE=PBR_STYLES.spike, STONE=PBR_STYLES.stone,

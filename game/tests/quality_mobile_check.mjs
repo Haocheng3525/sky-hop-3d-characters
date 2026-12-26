@@ -83,22 +83,26 @@ for (const P of PROFILES) {
   check(`${P.name} G1 点击开始时若 3D 未就绪则先显示加载遮罩（不直接进 2D 旧地板）`,
     clickState.before && (clickState.before.ready && clickState.before.gameReady ? true : (clickState.after.screen !== 'playing' || gateShown)), clickState);
   check(`${P.name} G2 进入 playing 的每一帧 3D 场景都已就绪（无旧地板闪现）`, playing && !badFlash, { playing, badFlash });
+  // 以画质上限档位（刚进入时的 profile）核对清晰度指标，避免无头软件渲染下自适应已先降档导致误判
+  await evalJs(`window.__qualityProfile(${P.mobile})`);
+  firstInfo = JSON.parse(await grabInfo());
   await sleep(1600);
   const info = JSON.parse(await grabInfo());
   console.log(`[${P.name}] FIRST`, JSON.stringify(firstInfo && { perf: firstInfo.perf, canvas: firstInfo.canvas }));
   console.log(`[${P.name}] INFO`, JSON.stringify(info));
-  const EXP = P.mobile ? { base: 2.25, tier: 1, minDpr: 2.0, minW: 1400 } : { base: 2, tier: 2, minDpr: 2, minW: 1800 };
+  const EXP = P.mobile ? { base: 2.25, tier: 1, minDpr: 2.0, minW: 1400 } : { base: 2, tier: 2, minDpr: 1.55, minW: 1900 };
   check(`${P.name} Q1 初始画质档位与 DPR 上限生效（${P.mobile ? '手机 base=min(dpr,2.25) / tier1' : '桌面 base=min(dpr,3) / tier2'}，自适应只会从满档回落）`,
     !!(firstInfo && firstInfo.perf && firstInfo.perf.mobile === P.mobile && Math.abs(firstInfo.perf.base - EXP.base) < 0.01 && firstInfo.tier && firstInfo.tier.tier === EXP.tier
        && info.perf && info.perf.mobile === P.mobile && info.perf.W === info.canvas[0] && info.perf.tier <= EXP.tier && info.perf.dpr <= EXP.base + 0.01),
     { first: firstInfo && firstInfo.perf, tier: firstInfo && firstInfo.tier && firstInfo.tier.cfg, later: info.perf });
-  check(`${P.name} Q2 2D 与 3D 画布同分辨率、天空全分辨率缓存、无异常`,
-    info.perf && info.canvas[0] === info.gl3d[0] && info.canvas[1] === info.gl3d[1] && info.perf.skyScale === 1 && info.skyOff === false && !info.gameErr && !info.renderErr, { canvas: info.canvas, gl3d: info.gl3d, sky: [info.skyScale, info.skyFw], perf: info.perf });
+  check(`${P.name} Q2 2D 与 3D 画布同分辨率、天空缓存高分辨率(≤1920宽)、无异常`,
+    info.perf && info.canvas[0] === info.gl3d[0] && info.canvas[1] === info.gl3d[1] && info.perf.skyScale > 0.55 && info.perf.skyScale <= 1 && info.skyFw >= 1100 && info.skyFw <= 1800 && info.skyOff === false && !info.gameErr && !info.renderErr,
+    { canvas: info.canvas, gl3d: info.gl3d, sky: [info.perf.skyScale, info.skyFw], perf: info.perf });
   if (P.mobile) check('mobile Q3 高分辨率：deviceScaleFactor=3 时初始渲染 DPR ≥ 2.0 且画布 ≥ 1400px 宽（草/花/阴影保持满档）',
     firstInfo && firstInfo.perf && firstInfo.perf.dpr >= EXP.minDpr && firstInfo.canvas[0] >= EXP.minW && firstInfo.tier && firstInfo.tier.tier === 1,
     { dpr: firstInfo && firstInfo.perf.dpr, canvas: firstInfo && firstInfo.canvas, tier: firstInfo && firstInfo.tier && firstInfo.tier.tier });
-  else check('desktop2x Q3 桌面 2x DPR 生效（初始 dpr=2，画布 2 倍尺寸，tier2）',
-    firstInfo && firstInfo.perf && Math.abs(firstInfo.perf.dpr - 2) < 0.01 && firstInfo.canvas[0] >= EXP.minW && firstInfo.tier && firstInfo.tier.tier === 2,
+  else check('desktop2x Q3 桌面高分屏：受像素预算约束后仍 ≥1.55x 超采样、画布 ≥1900px 宽、tier2',
+    firstInfo && firstInfo.perf && firstInfo.perf.dpr >= EXP.minDpr && firstInfo.perf.dpr <= 2.0001 && firstInfo.canvas[0] >= EXP.minW && firstInfo.tier && firstInfo.tier.tier === 2,
     { dpr: firstInfo && firstInfo.perf.dpr, canvas: firstInfo && firstInfo.canvas });
   await shot(`vis_quality_${P.name}_idle.png`);
   // 跑动 + 跳跃中截图（人物、草地、夜空、星星、陷阱同框）

@@ -1620,8 +1620,39 @@ void main(){
   gl_FragColor=vec4(acc,0.0);
 }`;
 const FS_BLIT = `
-precision mediump float; varying vec2 vUV; uniform sampler2D uTex;
-void main(){ gl_FragColor=vec4(texture2D(uTex,vUV).rgb,1.0); }`;
+precision mediump float; varying vec2 vUV; uniform sampler2D uTex; uniform float uTime;
+float shash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+void main(){
+  // 天空缓存贴图 blit 与流星层合并为单次全屏绘制（少一个全屏 pass）
+  vec3 acc=vec3(0.0);
+  vec2 mdir=normalize(vec2(0.78,-0.62));
+  vec2 mperp=vec2(-mdir.y,mdir.x);
+  for(int i=0;i<5;i++){
+    float fi=float(i);
+    float period=1.75+fi*0.20;
+    float phase=fract((uTime+fi*0.37)/period+fi*0.20);
+    float t=phase/0.82;
+    if(t<1.0){
+      vec2 start=vec2(0.10+fi*0.185, 0.94-0.05*sin(fi*1.9)-0.08*step(2.0,fi));
+      vec2 head=start+mdir*(0.34*t);
+      vec2 seg=vUV-head;
+      float along=-dot(seg,mdir);
+      float across=abs(dot(seg,mperp));
+      float fade=smoothstep(0.0,0.10,t)*(1.0-smoothstep(0.74,1.0,t));
+      float bright=0.28+0.56*shash(vec2(fi+1.0,7.3));
+      vec3 mcol=mix(vec3(0.92,0.90,1.0),vec3(1.0,0.84,0.80),shash(vec2(fi+3.0,2.1)));
+      float core=exp(-dot(seg,seg)*58000.0);
+      float halo=exp(-dot(seg,seg)*7400.0);
+      float behind=smoothstep(0.0,0.0035,along)*(1.0-smoothstep(0.028,0.054,along));
+      float w=0.0022+max(along,0.0)*0.040;
+      float blur=exp(-across*across/(w*w));
+      float trail=behind*blur*exp(-max(along,0.0)*24.0);
+      float softGlow=behind*exp(-across*across/((w*2.0)*(w*2.0)))*exp(-max(along,0.0)*42.0);
+      acc+=mcol*(core*0.58+halo*0.10)*fade*bright;
+      acc+=mcol*(trail*0.17+softGlow*0.055)*fade*bright;
+    }
+  }
+  gl_FragColor=vec4(texture2D(uTex,vUV).rgb+acc,1.0); }`;
 let progMesh, progSky, locMesh, locSky, progMeteor, locMeteor, progBlit, locBlit, skyVbo, dynVbo, meshes, VP=m4id();
 function compile(type,src){
   const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
@@ -1652,7 +1683,7 @@ function glInit(){
   progMeteor=program(VS_SKY,FS_METEOR);
   progBlit=program(VS_SKY,FS_BLIT);
   locMeteor={ pos:gl.getAttribLocation(progMeteor,'aPosition'), time:gl.getUniformLocation(progMeteor,'uTime') };
-  locBlit={ pos:gl.getAttribLocation(progBlit,'aPosition'), tex:gl.getUniformLocation(progBlit,'uTex') };
+  locBlit={ pos:gl.getAttribLocation(progBlit,'aPosition'), tex:gl.getUniformLocation(progBlit,'uTex'), time:gl.getUniformLocation(progBlit,'uTime') };
   locMesh={ pos:gl.getAttribLocation(progMesh,'aPosition'), norm:gl.getAttribLocation(progMesh,'aNormal'),
     mvp:gl.getUniformLocation(progMesh,'uMVP'), model:gl.getUniformLocation(progMesh,'uModel'),
     color:gl.getUniformLocation(progMesh,'uColor'), light:gl.getUniformLocation(progMesh,'uLightDir'),
@@ -1750,29 +1781,26 @@ const startBtn=document.getElementById('btnPrimary');
 if(startBtn)startBtn.addEventListener('pointerdown',armLandscape,true);
 document.addEventListener('keydown',armLandscape,true);
 // ---------- 画质/性能自适应 ----------
-// 桌面：保持原有 1x–2.5x DPR，画面锐利；移动端：先给足 1.75x DPR 保证清晰，掉帧时自动降分辨率与场景档位
-const QUALITY={mobile:isMobileDevice(), dpr:1, base:1, scale:1, tier:2, skyScale:1, skyHz:20,
-  ema:16.7, adjAt:0, warm:0, minScale:.72, maxScale:1};
+// 清晰度优先：渲染倍率上限桌面 2x / 手机 2.25x，并受总像素预算约束；倍率下限为 1x 像素（1080p 屏 1:1 不糊），
+// 掉帧时先小幅降倍率（不低于下限），仍掉帧再降场景档位（草密度/阴影/天空刷新），回稳后逐级恢复。
+const QUALITY={mobile:isMobileDevice(), dpr:1, dprEff:1, base:1, scale:1, tier:2, skyScale:1, skyHz:10,
+  ema:16.7, adjAt:0, warm:0, maxScale:1, pixelBudget:4e6};
 function qualityProfile(mobile){
   const dev=(window.devicePixelRatio||1);
   QUALITY.mobile=!!mobile;
   if(QUALITY.mobile){
-    // 手机：默认 2.25x 超清渲染；极端卡顿先降场景档位，再小步降分辨率（不低于 0.72x）
-    QUALITY.base=Math.min(dev,2.25); QUALITY.minScale=.72; QUALITY.maxScale=1;
-    QUALITY.tier=1; QUALITY.skyScale=1; QUALITY.skyHz=10;
+    QUALITY.base=Math.min(dev,2.25); QUALITY.tier=1; QUALITY.pixelBudget=2.0e6; QUALITY.skyHz=7;
   } else {
-    // 桌面：保持最高 3x DPR（Retina/2K/4K 全分辨率渲染，画面锐利）
-    QUALITY.base=Math.min(dev,3); QUALITY.minScale=.80; QUALITY.maxScale=1;
-    QUALITY.tier=2; QUALITY.skyScale=1; QUALITY.skyHz=20;
+    QUALITY.base=Math.min(dev,2); QUALITY.tier=2; QUALITY.pixelBudget=2.6e6; QUALITY.skyHz=8;
   }
+  QUALITY.maxScale=1; QUALITY.skyScale=1;
   QUALITY.scale=1; QUALITY.dpr=QUALITY.base; QUALITY.ema=16.7; QUALITY.warm=0; QUALITY.startAt=performance.now();
 }
 qualityProfile(QUALITY.mobile);
 window.QUALITY=QUALITY;
 function setQualityTier(t){
   QUALITY.tier=Math.max(0,Math.min(2,t|0));
-  QUALITY.skyScale=1;                    // 夜空背景始终全分辨率缓存，保证星星/云层锐利
-  QUALITY.skyHz=QUALITY.tier<=0?8:(QUALITY.tier===1?(QUALITY.mobile?10:16):20);
+  QUALITY.skyHz=QUALITY.tier<=0?4:(QUALITY.tier===1?7:8);
   if(window.ThreeApp&&ThreeApp.setTier){ try{ ThreeApp.setTier(QUALITY.tier); }catch(_){} }
 }
 function commitQuality(){
@@ -1781,33 +1809,36 @@ function commitQuality(){
   resize();
   if(window.ThreeApp&&ThreeApp.setTier){ try{ ThreeApp.setTier(QUALITY.tier); }catch(_){} }
 }
+function qualityFloor(){ return QUALITY.mobile?1.1:1.0; }
 function updateQuality(rawMs,now){
   if(rawMs>250) return;                               // 切后台/卡顿尖峰不计入
   QUALITY.ema=QUALITY.ema*0.88+rawMs*0.12;
   // 前 ~1.6s 只做预热采样（着色器编译/资源首帧开销不计入降档判断）
   if(QUALITY.warm<40||now-QUALITY.startAt<1600){ QUALITY.warm++; QUALITY.adjAt=now; return; }
   if(now-QUALITY.adjAt<1200) return;
-  // 流畅优先但保画质：手机掉帧先小幅降渲染倍率（草地密度/阴影档位保持不动，仍是 >1.5x 超采样），
-  // 倍率降到底仍掉帧才降场景档位；桌面保持 3D 满档，仅小幅调倍率。
-  const step=QUALITY.ema>45?0.16:0.08;      // 严重掉帧加大步长，尽快回到流畅区间
-  if(QUALITY.ema>29 && QUALITY.mobile && QUALITY.scale>QUALITY.minScale+0.001){
-    QUALITY.scale=Math.max(QUALITY.minScale,QUALITY.scale-step);
-    commitQuality();
-  } else if(QUALITY.ema>29 && QUALITY.tier>0 && QUALITY.mobile){
-    setQualityTier(QUALITY.tier-1); commitQuality();
-  } else if(QUALITY.ema>31 && QUALITY.scale>QUALITY.minScale+0.001){
-    QUALITY.scale=Math.max(QUALITY.minScale,QUALITY.scale-step);
-    commitQuality();
-  } else if(QUALITY.ema<18.5 && QUALITY.scale<QUALITY.maxScale-0.001 && now-QUALITY.adjAt>3000){
-    QUALITY.scale=Math.min(QUALITY.maxScale,QUALITY.scale+0.06);
-    if(QUALITY.ema<16&&QUALITY.scale>0.99&&QUALITY.tier<2) setQualityTier(QUALITY.tier+1);
-    commitQuality();
+  if(QUALITY.ema>28){
+    const floor=qualityFloor();
+    if(QUALITY.base*QUALITY.scale>floor+0.02){
+      // 流畅优先：先小幅降渲染倍率（每步 0.06，严重掉帧 0.12），下限 1x 像素保证不糊
+      const step=QUALITY.ema>42?0.12:0.06;
+      QUALITY.scale=Math.max(floor/QUALITY.base,QUALITY.scale-step);
+      commitQuality();
+    } else if(QUALITY.tier>0){
+      // 倍率到底仍掉帧：降场景档位（草密度/阴影刷新/天空刷新）
+      setQualityTier(QUALITY.tier-1); commitQuality();
+    }
+  } else if(QUALITY.ema<17.5 && now-QUALITY.adjAt>3200){
+    if(QUALITY.scale<QUALITY.maxScale-0.001){
+      QUALITY.scale=Math.min(QUALITY.maxScale,QUALITY.scale+0.05); commitQuality();
+    } else if(QUALITY.tier<2 && QUALITY.ema<16){
+      setQualityTier(QUALITY.tier+1); commitQuality();
+    }
   }
   QUALITY.adjAt=now;
 }
-window.__perf=()=>({fps:+(1000/Math.max(1,QUALITY.ema)).toFixed(1),dpr:+QUALITY.dpr.toFixed(2),
+window.__perf=()=>({fps:+(1000/Math.max(1,QUALITY.ema)).toFixed(1),dpr:+QUALITY.dprEff.toFixed(2),
   base:+QUALITY.base.toFixed(2),scale:+QUALITY.scale.toFixed(2),tier:QUALITY.tier,mobile:QUALITY.mobile,
-  skyScale:QUALITY.skyScale,skyHz:QUALITY.skyHz,W:canvas?canvas.width:0,H:canvas?canvas.height:0});
+  skyScale:+QUALITY.skyScale.toFixed(2),skyHz:QUALITY.skyHz,W:canvas?canvas.width:0,H:canvas?canvas.height:0});
 window.__qualityProfile=m=>{qualityProfile(m);commitQuality();return window.__perf();};
 function resize(){
   if(!gl)return;
@@ -1824,9 +1855,19 @@ function resize(){
   const dw=Math.max(1,Math.floor(CONFIG.canvas.width*s)), dh=Math.max(1,Math.floor(CONFIG.canvas.height*s));
   stage.style.width=dw+'px'; stage.style.height=dh+'px';
   stage.classList.toggle('rotated',portrait);
-  const dpr=QUALITY.dpr;
+  // 有效渲染倍率：受总像素预算约束，且不低于 1x 像素（除非 1x 本身已远超预算，如 4K 全屏）
+  const budget=QUALITY.pixelBudget||4e6;
+  const px1=dw*dh, maxByBudget=Math.sqrt(budget/Math.max(1,px1));
+  const floor=(px1>budget*1.6)?0.72:(QUALITY.mobile?1.1:1.0);
+  const dpr=Math.max(floor,Math.min(QUALITY.dpr,maxByBudget));
+  QUALITY.dprEff=dpr;
   const pw=Math.max(1,Math.round(dw*dpr)), ph=Math.max(1,Math.round(dh*dpr));
   if(canvas.width!==pw||canvas.height!==ph){canvas.width=pw;canvas.height=ph;}
+  // 天空 FBO 分辨率上限（柔和云层 + 清晰星点）：桌面 ≤1920 / 手机 ≤1400 宽，仅按低频刷新
+  const skyCap=QUALITY.mobile?1300:1700;
+  const sc=Math.min(1,skyCap/Math.max(1,pw));
+  if(Math.abs(sc-QUALITY.skyScale)>0.01&&QUALITY.warm>0){ QUALITY.skyScale=+sc.toFixed(3); skyDirty=true; }
+  else if(QUALITY.warm===0){ QUALITY.skyScale=+sc.toFixed(3); }
   gl.viewport(0,0,canvas.width,canvas.height);
   syncOrientation();
 }
@@ -1906,8 +1947,17 @@ function ensureSkyTarget(){
 function drawSky(){
   gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
   const Q=(typeof QUALITY!=='undefined')?QUALITY:{skyHz:60,skyScale:1};
+  const time=typeof state!=='undefined'?state.levelTime:0;
   if(!ensureSkyTarget()){
     drawSkyFull();
+    // 回退路径：无 FBO 时实时叠加流星层
+    gl.useProgram(progMeteor);
+    gl.bindBuffer(gl.ARRAY_BUFFER,skyVbo);
+    gl.enableVertexAttribArray(locMeteor.pos); gl.vertexAttribPointer(locMeteor.pos,2,gl.FLOAT,false,0,0);
+    if(locMeteor.time) gl.uniform1f(locMeteor.time,time);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+    gl.drawArrays(gl.TRIANGLES,0,6);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   } else {
     const now=performance.now();
     if(skyDirty||now-skyAt>=1000/(Q.skyHz||60)){
@@ -1918,22 +1968,16 @@ function drawSky(){
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       gl.viewport(0,0,canvas.width,canvas.height);
     }
+    // 单次全屏绘制：缓存天空贴图 + 实时流星层
     gl.useProgram(progBlit);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,skyTex);
     gl.uniform1i(locBlit.tex,0);
+    if(locBlit.time) gl.uniform1f(locBlit.time,time);
     gl.bindBuffer(gl.ARRAY_BUFFER,skyVbo);
     gl.enableVertexAttribArray(locBlit.pos); gl.vertexAttribPointer(locBlit.pos,2,gl.FLOAT,false,0,0);
     gl.drawArrays(gl.TRIANGLES,0,6);
     gl.bindTexture(gl.TEXTURE_2D,null);
   }
-  // 流星层：每帧实时叠加在天空底图之上（加法混合），保证流星流畅划过
-  gl.useProgram(progMeteor);
-  gl.bindBuffer(gl.ARRAY_BUFFER,skyVbo);
-  gl.enableVertexAttribArray(locMeteor.pos); gl.vertexAttribPointer(locMeteor.pos,2,gl.FLOAT,false,0,0);
-  if(locMeteor.time) gl.uniform1f(locMeteor.time,typeof state!=='undefined'?state.levelTime:0);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
-  gl.drawArrays(gl.TRIANGLES,0,6);
-  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
 }
 function setLighting(eye){

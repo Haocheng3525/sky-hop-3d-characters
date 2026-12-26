@@ -196,3 +196,14 @@
 - **验证**（无头 Edge + CDP，真实移动端/桌面模拟）：新增 `tests/quality_mobile_check.mjs`（手机 844×390 dsf=3 Android UA 触控 / 桌面 1280×720 dsf=2），12/12 PASS：G1 未就绪时先显示加载遮罩且不切 `playing`；G2 进入 `playing` 每帧 `ready&&gameReady`（无旧地板帧）；Q1 初始档位/倍率上限（手机 base 2.25 tier1 / 桌面 base 2 tier2）；Q2 2D/3D 画布同分辨率、`skyScale=1`、无异常；Q3 手机初始 dpr 2.25、画布 1559×878（≥1400），桌面 dpr 2、画布 2560×1440；Q4 0 异常。另 `three_anim_regression.mjs` 22/22、`three_bg_regression.mjs` 8/8、`char_switch_regression.mjs` 5/5 全通过。实拍 `tests/evidence/vis_quality_mobile_idle/run.png`、`vis_quality_desktop2x_idle/run.png`、`vis_nailong_jump.png`（奶龙+密草+彩云+双子座同框）。
 - **局限**：无头环境为软件光栅（约 11–13fps），实际手机 GPU 帧率需真机确认；自适应在前 1.6s 预热期后才开始降档，属预期。
 - **发布**：`https://star-hop-65189.app.workbuddy.host/?sharecode=S3EP6Q4CH2`（手机/电脑均可直接打开）。
+
+## 18. 卡顿根治：静态草地平台缓存 + 阴影/材质/全屏 pass 降载 + 清晰度下限（2026-12-26）
+用户反馈：仍然不流畅、电脑端卡死、画质不清晰。定位到根因在 `renderGame()` 每帧重建整屏草地。
+
+- **根因**：`renderGame()` 每帧对视野内所有平台重新执行草地循环——桌面档约 22 万草叶实例：每帧 22 万次散列 + 矩阵合成 + `instanceMatrix/instanceColor` 整块重传（约 15MB/帧），并重建地形/花/石子等对象池；这是主线程卡死（数帧 100ms+）与手机掉帧的主因。同时桌面 `preserveDrawingBuffer:true` 让浏览器多做一次整帧拷贝；阴影 PCFSoft 2048 每帧全量重绘；草叶参与投影/接收阴影；2D 层流星是独立全屏 pass。
+- **静态平台缓存**（`three-app.js`）：新增 `buildPlatform/ensurePlatforms/clearPlatformCache`。每块平台的土基、接缝土芯、地形模块（10×5 细分网格）、4 类草叶、短草填充、石子/落叶/泥土/压痕、雏菊花茎花心，按平台惰性构建一次（`StaticDrawUsage`，每类实例精确容量一次上传），缓存于 `platCache`；每帧只切换 `grp.visible` 并按 4ms/帧预算在后台预取其余平台；换关或切档时清空重建。`renderGame()` 只保留动态池（机关/陷阱/星星/怪/尘土/主角）。
+- **绘制与材质降载**：草叶/花/落叶/石子/贴花/尘土改 `MeshLambertMaterial`（几何无贴图场景，逐像素成本远低于 Standard），草叶不投影也不接收阴影，阴影改 `PCFShadowMap`；档位改为 tier2 `1024 / 每 2 帧`、tier1 `1024 / 每 3 帧`、tier0 `512 / 每 4 帧`；`preserveDrawingBuffer:false`（桌面/手机统一）；`r.setSize` 仅在尺寸变化时调用；天空缓存 blit 与流星层合并为单次全屏 shader（`FS_BLIT` 内含流星计算，回退无 FBO 时才用独立 `FS_METEOR`）。
+- **清晰度不再被自适应牺牲**（`index.html`）：像素预算桌面 2.6MP / 手机 2.0MP，倍率上限桌面 `min(dpr,2)`、手机 `min(dpr,2.25)`，**倍率下限为 1x 像素**（手机 1.1x；仅当 1x 像素本身 >1.6×预算，如 4K 全屏，才允许到 0.72x），掉帧时先小幅降倍率（0.06，严重 0.12）到底，再降场景档位；回稳逐级恢复。1080p/150% 屏保持 1:1 清晰，不会再掉到 0.8x 糊掉。天空 FBO 分辨率上限桌面 1700 / 手机 1300 宽、刷新 8/7Hz（低档 4Hz）。`__perf()` 的 `dpr` 改为实际生效倍率 `dprEff`，新增 `base`。
+- **验证**（无头 Edge + CDP，均 0 页面异常）：`quality_mobile_check.mjs` 12/12 PASS（门闸 G1/G2；手机 dsf3 上限档 dpr 2.25 / 画布 1559×878；桌面 dsf2 受预算约束 dpr 1.68 / 画布 2150×1209；天空缓存 1400/1700 宽；2D/3D 同分辨率）；`three_anim_regression.mjs` 22/22、`three_bg_regression.mjs` 8/8、`char_switch_regression.mjs` 5/5。`three_bg_regression.mjs` 的叠层透明度采样改为在 rAF 回调内读取（适配 `preserveDrawingBuffer:false`）。实拍 `vis_quality_desktop2x_run.png`、`vis_quality_mobile_run.png`、`vis_nailong_jump.png`（奶龙 + 密草 + 升起铁刺 + 彩云 + 双子座）。性能对照（无头软件渲染，仅作相对参考）：桌面 1280×720@2x 由约 7.4fps 提升到 13.3fps、手机 844×390@3x 由约 11fps 提升到 28fps；真实 GPU 上主线程每帧草地重建从约 20–40ms 降至静态缓存零重建。
+- **局限**：无头环境为 SwiftShader 软件光栅，无法代表真实 GPU 帧率；真机/真桌面帧率与手感仍需实机确认，自适应按 `__perf()` 可在控制台查看。
+- **发布**：`https://star-hop-65189.app.workbuddy.host/?sharecode=S3EP6Q4CH2`。

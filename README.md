@@ -1,5 +1,12 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v1.4（2026-12-26）：卡顿根治（静态草地缓存）+ 节点降载 + 清晰度下限
+
+- **根因修复**：`renderGame()` 原先每帧重建整屏草地（桌面约 22 万实例、~15MB/帧 GPU 上传）导致电脑卡死；改为按平台的静态缓存（`buildPlatform/ensurePlatforms/clearPlatformCache`，`StaticDrawUsage` 一次上传），每帧仅切换可见性并更新动态物件，后台 4ms/帧预取其余平台。
+- **降载**：草/花/石子等实例材质改 Lambert，草叶不投影/不接收阴影，阴影 1024 每 2–4 帧（PCF），桌面关闭 `preserveDrawingBuffer`，`setSize` 仅在尺寸变化时调用，流星层并入天空 blit 单次全屏 pass。
+- **清晰度下限**：像素预算桌面 2.6MP / 手机 2.0MP，倍率上限桌面 2x / 手机 2.25x，下限 1x 像素（不再出现 0.8x 糊屏）；天空缓存上限 1700/1300 宽、8/7Hz。
+- **验证**：`quality_mobile_check.mjs` 12/12 PASS、三回归 22/22、8/8、5/5；无头对照 桌面2x 7.4→13.3fps、手机 11→28fps。详见 `docs/CHARACTER_QA.md` 第 18 节。
+
 ## v1.3（2026-12-26）：超清高画质（桌面/手机）+ 流畅自适应 + 加载门闸
 
 - **修复「进关先见旧地板再变草地」**：新增 `enterGameWhenReady()` 加载门闸与 `#loading` 遮罩，3D 场景（`ready&&gameReady`）未就绪时先遮蔽并自动等待，进入 `playing` 即 3D 草地，不再闪现 2D 程序化平台（`A.gameError` 兜底）。

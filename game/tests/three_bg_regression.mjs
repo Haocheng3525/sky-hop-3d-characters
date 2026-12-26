@@ -46,14 +46,15 @@ async function shot(name) { const r = await send('Page.captureScreenshot', { for
 const keyEv = (type, code, key, vk) => send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk });
 let fails = 0;
 const check = (name, ok, detail) => { if (!ok) fails++; console.log((ok ? '[PASS] ' : '[FAIL] ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); };
-const overlayStats = () => evalJs(`(function(){
-  const c=document.getElementById('gl3d'); if(!c||!c.width) return JSON.stringify({err:'NO_CANVAS'});
+// 3D 层关闭 preserveDrawingBuffer（性能），像素只能在「本帧绘制完成后、合成前」的 rAF 回调里读取
+const overlayStats = () => evalJs(`new Promise(res=>{ requestAnimationFrame(()=>{
+  const c=document.getElementById('gl3d'); if(!c||!c.width){ res(JSON.stringify({err:'NO_CANVAS'})); return; }
   const t=document.createElement('canvas'); t.width=160; t.height=90;
   const x=t.getContext('2d'); x.clearRect(0,0,160,90); x.drawImage(c,0,0,160,90);
   const d=x.getImageData(0,0,160,90).data; let opaque=0, semi=0;
   for(let i=3;i<d.length;i+=4){ if(d[i]>250) opaque++; else if(d[i]>8) semi++; }
-  return JSON.stringify({opaque:+(opaque/14400).toFixed(3), semi:+(semi/14400).toFixed(3)});
-})()`);
+  res(JSON.stringify({opaque:+(opaque/14400).toFixed(3), semi:+(semi/14400).toFixed(3)}));
+}); })`);
 
 await send('Runtime.enable'); await send('Page.enable');
 await sleep(900);
