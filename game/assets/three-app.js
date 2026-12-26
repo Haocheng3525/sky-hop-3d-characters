@@ -275,6 +275,14 @@
   async function assemble(info){
     const g=await A.loader.loadAsync(CHAR_BASE+info.file);
     const root=g.scene;
+    // 角色 PBR 贴图各向异性拉满：斜视/远近视角下衣料、护具与眼睛保持锐利
+    root.traverse(o=>{
+      if(!o.isMesh||!o.material) return;
+      for(const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap']){
+        const tex=o.material[k];
+        if(tex&&tex.isTexture) tex.anisotropy=A.maxAniso||8;
+      }
+    });
     const facing=new THREE.Group();
     const holder=new THREE.Group();
     facing.add(root); holder.add(facing);
@@ -339,14 +347,14 @@
         A.renderer.shadowMap.enabled=true;
         A.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
         A.renderer.autoClear=false;
-        A.maxAniso=Math.min(8,(A.renderer.capabilities&&A.renderer.capabilities.getMaxAnisotropy)?A.renderer.capabilities.getMaxAnisotropy():4);
+        A.maxAniso=Math.min(16,(A.renderer.capabilities&&A.renderer.capabilities.getMaxAnisotropy)?A.renderer.capabilities.getMaxAnisotropy():4);
         const pmrem=new THREE.PMREMGenerator(A.renderer);
         A.scene=new THREE.Scene();
         A.scene.environment=pmrem.fromScene(new THREE.RoomEnvironment(),0.04).texture;
         // 深蓝黑夜空下的冷月光：暖影棚色彩在 renderStudio 中恢复
-        const hemi=new THREE.HemisphereLight(0x8ea4dc,0x121828,0.44);
+        const hemi=new THREE.HemisphereLight(0x8ea4dc,0x121828,0.48);
         A.scene.add(hemi); A._hemiLight=hemi;
-        const key=new THREE.DirectionalLight(0xdde7ff,0.90);
+        const key=new THREE.DirectionalLight(0xdde7ff,0.95);
         key.position.set(55,80,65); key.castShadow=true;
         key.shadow.mapSize.set(2048,2048);
         key.shadow.camera.left=-480; key.shadow.camera.right=480;
@@ -488,7 +496,7 @@
         restylePlatform(A.models.plat);   // 土基换成深色风化泥土/岩 PBR
         restyleSpikes(A.models.spikes);   // 铁刺底座氧化、尖端磨损钢反光
         A.gameReady=true; return true;
-      }catch(e){ console.error('[ThreeApp] game init failed',e); return false; }
+      }catch(e){ A.gameError=true; console.error('[ThreeApp] game init failed',e); return false; }
     })();
     return A._gamePromise;
   };
@@ -566,7 +574,7 @@
       const u=fx*fx*(3-2*fx), v=fy*fy*(3-2*fy);
       return lerp(lerp(at(xi,yi),at(xi+1,yi),u),lerp(at(xi,yi+1),at(xi+1,yi+1),u),v); };
   }
-  const TX=512;
+  const TX=1024, TS=TX/512;   // 1024² 高清程序化 PBR 贴图（绘制坐标按 512 基准 ×TS 放大）
   function mkCanvas(){ const c=document.createElement('canvas'); c.width=c.height=TX; return c; }
   function texFrom(canvas,srgb){
     const t=new THREE.CanvasTexture(canvas);
@@ -579,7 +587,7 @@
     const h=new Float32Array(TX*TX);
     for(let i=0;i<h.length;i++) h[i]=(hw[i*4]-128)/128;
     const nC=mkCanvas(), nCtx=nC.getContext('2d'), img=nCtx.createImageData(TX,TX), nd=img.data;
-    const k=normalScale||2.2;
+    const k=(normalScale||2.2)/TS;
     for(let y=0;y<TX;y++) for(let x=0;x<TX;x++){
       const i=(y*TX+x)*4;
       let nx=(h[y*TX+((x-1+TX)%TX)]-h[y*TX+((x+1)%TX)])*k;
@@ -595,6 +603,7 @@
   function painter(albC,rghC,hgtC){
     const a=albC.getContext('2d'), g=rghC.getContext('2d'), h=hgtC.getContext('2d');
     const all=[a,g,h];
+    for(const c of all) c.setTransform(TS,0,0,TS,0,0);   // 512 基准坐标 → 1024 高清画布
     return {
       blob(x,y,rx,ry,rot,col,rval,hval,alpha,pts){
         for(const c of all){ c.save(); c.translate(x,y); c.rotate(rot); c.globalAlpha=alpha;
@@ -628,7 +637,7 @@
     const a=albC.getContext('2d'), g=rghC.getContext('2d'), h=hgtC.getContext('2d');
     const ia=a.createImageData(TX,TX), ig=g.createImageData(TX,TX), ih=h.createImageData(TX,TX);
     for(let y=0;y<TX;y++) for(let x=0;x<TX;x++){
-      const i=(y*TX+x)*4, t=fill(x,y);
+      const i=(y*TX+x)*4, t=fill(x/TS,y/TS);
       ia.data[i]=t[0]; ia.data[i+1]=t[1]; ia.data[i+2]=t[2]; ia.data[i+3]=255;
       const rv=Math.round(t[3]*255), hv=Math.round(128+t[4]*127);
       ig.data[i]=ig.data[i+1]=ig.data[i+2]=rv; ig.data[i+3]=255;
@@ -737,16 +746,17 @@
 
   // ---------- 自定义地形模块几何（起伏顶面 + 不规则锯齿接缝 + 倒角边缘 + 接缝 AO） ----------
   function makeModuleGeom(seed){
-    const rnd=mulberry(seed), nx=6, nz=3;
+    const rnd=mulberry(seed), nx=10, nz=5;
     const verts=[], uvs=[], cols=[];
     const top=[];
     for(let iz=0;iz<=nz;iz++) for(let ix=0;ix<=nx;ix++){
       const edgeX=ix===0||ix===nx, edgeZ=iz===0||iz===nz;
-      const x=-.5+ix/nx+(edgeX?(rnd()-.5)*.055:0);
-      const z=-.5+iz/nz+(edgeZ?(rnd()-.5)*.060:0);
+      const x=-.5+ix/nx+(edgeX?(rnd()-.5)*.050:0);
+      const z=-.5+iz/nz+(edgeZ?(rnd()-.5)*.055:0);
       const bevel=Math.min(1,Math.min(ix,nx-ix)/nx*4.5,Math.min(iz,nz-iz)/nz*4.5);
-      const und=((rnd()-.5)*.19+.045*Math.sin(ix*1.9+seed)*Math.cos(iz*2.3+seed))*bevel;
-      const y=und-(1-bevel)*.065;     // 顶边略低，形成自然接缝低洼；中心 ±1.5 单位起伏
+      const und=((rnd()-.5)*.15+.038*Math.sin(ix*1.15+seed)*Math.cos(iz*1.75+seed)
+        +.026*Math.sin((ix*.62+iz*.93)+seed*.7))*bevel;
+      const y=und-(1-bevel)*.072;     // 顶边略低，形成自然接缝低洼；中心 ±1.3 单位起伏
       top.push({x,y,z,bevel});
     }
     const push=(p,u,c)=>{ verts.push(p[0],p[1],p[2]); uvs.push(u[0],u[1]); cols.push(c,c,c); };
@@ -756,7 +766,7 @@
     for(let iz=0;iz<nz;iz++) for(let ix=0;ix<nx;ix++){
       const a=top[ti(ix,iz)], b=top[ti(ix+1,iz)], c=top[ti(ix+1,iz+1)], d=top[ti(ix,iz+1)];
       const quad=[a,d,c,b];
-      for(const v of quad) push([v.x,v.y,v.z],[(v.x+.5)*1.55,(v.z+.5)*1.55],.70+.30*v.bevel);
+      for(const v of quad) push([v.x,v.y,v.z],[(v.x+.5)*1.62,(v.z+.5)*1.62],.72+.28*v.bevel);
     }
     const topCount=verts.length/3;
     // 四周土壁：顶边到 -1，底部略收，越往下越暗
@@ -769,12 +779,12 @@
       sides[1].push(top[ti(nx,iz)],top[ti(nx,iz+1)]);
       sides[3].push(top[ti(0,iz+1)],top[ti(0,iz)]);
     }
-    for(const s of sides) for(let k=0;k<s.length;k+=2){
-      const p=s[k], q=s[k+1], pb=[p.x*.97,-1,p.z*.97], qb=[q.x*.97,-1,q.z*.97];
-      push([p.x,p.y,p.z],[0,1],.86); push([pb[0],pb[1],pb[2]],[0,0],.50);
+    for(const side of sides) for(let k=0;k<side.length;k+=2){
+      const p=side[k], q=side[k+1], pb=[p.x*.97,-1,p.z*.97], qb=[q.x*.97,-1,q.z*.97];
+      push([p.x,p.y,p.z],[0,1],.88); push([pb[0],pb[1],pb[2]],[0,0],.50);
       push([qb[0],qb[1],qb[2]],[1,0],.50);
-      push([p.x,p.y,p.z],[0,1],.86); push([qb[0],qb[1],qb[2]],[1,0],.50);
-      push([q.x,q.y,q.z],[1,1],.86);
+      push([p.x,p.y,p.z],[0,1],.88); push([qb[0],qb[1],qb[2]],[1,0],.50);
+      push([q.x,q.y,q.z],[1,1],.88);
     }
     // 底面（保证投影闭合）
     push([-.48,-1,-.48],[0,0],.45); push([.48,-1,.48],[1,1],.45); push([.48,-1,-.48],[1,0],.45);
@@ -791,13 +801,21 @@
   }
   // 草丝（弯曲渐细双面片）、落叶、碎石、泥土贴花、尘土粒子几何
   function makeBladeGeom(){
+    // 两段式弯曲草叶：根部宽 → 中段渐收 → 叶尖收尖前倾，柔和的根暗尖明亮暗过渡
+    const pos=[], uv=[], col=[], idx=[];
+    const rows=[[0,1.00,0,.48],[.52,.80,.11,.86],[1,.07,.33,1.06]];
+    for(let r=0;r<rows.length;r++){
+      const t=rows[r][0], w=rows[r][1], z=rows[r][2], sh=rows[r][3];
+      pos.push(-.5*w,t,z, .5*w,t,z);
+      uv.push(0,t, 1,t);
+      col.push(sh*.94,sh*.94,sh*.94, sh*.94,sh*.94,sh*.94);
+    }
+    idx.push(0,2,3, 0,3,1, 2,4,5, 2,5,3);
     const g=new THREE.BufferGeometry();
-    g.setAttribute('position',new THREE.Float32BufferAttribute(
-      [-.5,0,0, .5,0,0, .28,.55,.10, -.28,.55,.10, 0,1,.26],3));
-    g.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,.72,.55,.28,.55,.5,1],2));
-    g.setAttribute('color',new THREE.Float32BufferAttribute([.55,.55,.55, .55,.55,.55, .82,.82,.82,
-      .82,.82,.82, 1,1,1],3));
-    g.setIndex([0,1,2,0,2,3,3,2,4]);
+    g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+    g.setIndex(idx);
     g.computeVertexNormals();
     return g;
   }
@@ -851,8 +869,8 @@
       transparent:true,opacity:.50,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
     const trampleMat=new THREE.MeshStandardMaterial({color:0x2e251b,roughness:.85,metalness:0,
       transparent:true,opacity:.42,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
-    const flowerMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.88,metalness:0,
-      envMapIntensity:.10,side:THREE.DoubleSide});
+    const flowerMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.74,metalness:0,
+      envMapIntensity:.22,side:THREE.DoubleSide});
     const dustMat=new THREE.MeshStandardMaterial({color:0xc4b49b,roughness:1,metalness:0,
       transparent:true,opacity:.44,depthWrite:false,flatShading:true});
     const mk=(geom,mat,cap,castShadow)=>{
@@ -904,8 +922,8 @@
       trample:mk(new THREE.CircleGeometry(.5,8),trampleMat,350,false),
       flower:mk(makeDaisyGeom(),flowerMat,1600,false),
       flowerCore:mk(new THREE.CircleGeometry(.18,7),
-        new THREE.MeshStandardMaterial({color:0xe2b23c,roughness:.80,metalness:0,
-          envMapIntensity:.12,side:THREE.DoubleSide}),1600,false),
+        new THREE.MeshStandardMaterial({color:0xffd23e,roughness:.70,metalness:0,
+          envMapIntensity:.20,side:THREE.DoubleSide}),1600,false),
       flowerStem:mk(bladeG,new THREE.MeshStandardMaterial({color:0x5c7d46,
         roughness:.92,metalness:0,envMapIntensity:.10,side:THREE.DoubleSide}),1600,false),
       dust:mk(new THREE.IcosahedronGeometry(.5,0),dustMat,480,false)
@@ -1058,10 +1076,10 @@
     // 柔和环境光跟随相机移动并轻微呼吸，与暮色星云/云朵保持一致
     const kl=A._keyLight;
     if(kl){ kl.color.set(0xdde7ff); kl.position.set(camX+160,260,190); kl.target.position.set(camX,0,0);
-      kl.target.updateMatrixWorld(); kl.intensity=.89+.03*Math.sin(t*.35); } // 0.86–0.92 冷月光
+      kl.target.updateMatrixWorld(); kl.intensity=.95+.03*Math.sin(t*.35); } // 冷月光，略提亮保证草地/角色通透
     if(A._hemiLight){
       A._hemiLight.color.set(0x8ea4dc); A._hemiLight.groundColor.set(0x121828);
-      A._hemiLight.intensity=.44+.02*Math.sin(t*.27+1);
+      A._hemiLight.intensity=.50+.02*Math.sin(t*.27+1);
     }
     r.setSize(W,H,false);
     // 叠层画布开着 preserveDrawingBuffer:autoClear=false：每帧必须清颜色为全透明，
@@ -1170,14 +1188,14 @@
               9+a*7,1,6+a*4,-Math.PI/2,a*6.28,0);
           }
           // 小型五瓣野花：6–10 朵/模块，花茎略高、花头从草丛中明显挤出（白/淡黄/淡紫 + 暖黄花心）
-          const petalTints=[0xf5f2e8,0xf2e2a0,0xd8cae8];
-          const nFlower=Math.max(4,Math.round((7+Math.floor(hsh(seed+73,ri,col)*5))*T.flower));
+          const petalTints=[0xffffff,0xfff3b8,0xeadcff];
+          const nFlower=Math.max(4,Math.round((8+Math.floor(hsh(seed+73,ri,col)*5))*T.flower));
           for(let b=0;b<nFlower;b++){
             const a=hsh(mx+91,col,b), c=hsh(mx+91,col+13,b), d=hsh(mx+91,col+29,b);
             const fx=px+3+a*(mw-6), fz=row.z+(c-.5)*row.depth*.78;
             const stemH=10+d*6, fb=top+dy+.1, fy=fb+stemH;
-            const sc=2.6+d*1.2, yaw=a*6.28;
-            inst(DECO.flowerStem,fx,fb,fz,.55,stemH,1,(c-.5)*.16,yaw,0,0x6c8c50);
+            const sc=3.1+d*1.4, yaw=a*6.28;
+            inst(DECO.flowerStem,fx,fb,fz,.75,stemH,1,(c-.5)*.16,yaw,0,0x5e9c48);
             inst(DECO.flower,fx,fy,fz,sc,sc,sc,-Math.PI/2+.28,yaw,0,petalTints[b%petalTints.length]);
             inst(DECO.flowerCore,fx,fy+.10,fz,sc*.9,sc*.9,sc*.9,-Math.PI/2+.28,yaw,0);
           }

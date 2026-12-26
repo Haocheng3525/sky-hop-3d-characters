@@ -54,6 +54,13 @@
   #charBtn img{width:20px;height:26px;object-fit:contain;border-radius:4px;background:rgba(0,0,0,.25)}
   #charBtn:active{transform:scale(.96)}
   #charBtn.flash{border-color:var(--flag);box-shadow:0 0 12px rgba(255,208,120,.45)}
+  #loading{position:absolute;inset:0;z-index:90;display:none;align-items:center;justify-content:center;
+    background:radial-gradient(ellipse at 50% 42%,rgba(15,24,46,.88),rgba(3,6,14,.95))}
+  #loading.on{display:flex}
+  .ldBox{display:flex;flex-direction:column;align-items:center;gap:12px;color:#eaf1ff;font-size:15px;letter-spacing:.06em;text-align:center}
+  .ldSpin{width:36px;height:36px;border-radius:50%;border:3px solid rgba(150,180,255,.22);border-top-color:#a9c6ff;animation:ldspin .8s linear infinite}
+  .ldSub{font-size:11px;color:#8ea4c8;letter-spacing:.02em;line-height:1.6}
+  @keyframes ldspin{to{transform:rotate(360deg)}}
   #overlay{position:absolute;inset:0;background:var(--mask);display:none;
     align-items:center;justify-content:center;pointer-events:auto}
   #panel{min-width:340px;max-width:88%;padding:26px 30px;text-align:center;
@@ -197,6 +204,10 @@
     <div id="hint"></div>
     <div id="muteBtn">音</div>
     <div id="charBtn" title="切换角色（C 键或数字键 1-4）"><img id="charIco" src="assets/characters/cards/minion.png" alt=""><span id="charNm">黄色胶囊</span></div>
+    <div id="loading"><div class="ldBox"><div class="ldSpin"></div>
+      <div class="ldTxt">正在载入超清角色与场景…</div>
+      <div class="ldSub">高清 PBR 角色 / 草地地形 / 夜空云霞加载完成后自动进入关卡<br>首次加载约 70MB，之后由浏览器缓存秒开</div>
+    </div></div>
     <div id="overlay"><div id="panel">
       <div id="ptitle"></div><div id="psub"></div><div id="pdata"></div>
       <button class="btn" id="btnPrimary"></button>
@@ -1458,7 +1469,7 @@ const GEM_GLSL=(()=>{
   return g;
 })();
 const FS_SKY = `
-precision mediump float; varying vec2 vUV;
+precision highp float; varying vec2 vUV;
 uniform vec3 c0,c1,c2,c3,c4, uGlow;
 uniform float uTime, uCam, uWeather;
 float shash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -1740,17 +1751,19 @@ if(startBtn)startBtn.addEventListener('pointerdown',armLandscape,true);
 document.addEventListener('keydown',armLandscape,true);
 // ---------- 画质/性能自适应 ----------
 // 桌面：保持原有 1x–2.5x DPR，画面锐利；移动端：先给足 1.75x DPR 保证清晰，掉帧时自动降分辨率与场景档位
-const QUALITY={mobile:isMobileDevice(), dpr:1, base:1, scale:1, tier:2, skyScale:1, skyHz:30,
-  ema:16.7, adjAt:0, warm:0, minScale:.62, maxScale:1};
+const QUALITY={mobile:isMobileDevice(), dpr:1, base:1, scale:1, tier:2, skyScale:1, skyHz:20,
+  ema:16.7, adjAt:0, warm:0, minScale:.72, maxScale:1};
 function qualityProfile(mobile){
   const dev=(window.devicePixelRatio||1);
   QUALITY.mobile=!!mobile;
   if(QUALITY.mobile){
-    QUALITY.base=Math.min(dev,1.75); QUALITY.minScale=.62; QUALITY.maxScale=1;
-    QUALITY.tier=1; QUALITY.skyScale=.62; QUALITY.skyHz=15;
+    // 手机：默认 2.25x 超清渲染；极端卡顿先降场景档位，再小步降分辨率（不低于 0.72x）
+    QUALITY.base=Math.min(dev,2.25); QUALITY.minScale=.72; QUALITY.maxScale=1;
+    QUALITY.tier=1; QUALITY.skyScale=1; QUALITY.skyHz=10;
   } else {
-    QUALITY.base=Math.min(dev,2.5); QUALITY.minScale=.80; QUALITY.maxScale=1;
-    QUALITY.tier=2; QUALITY.skyScale=1; QUALITY.skyHz=30;
+    // 桌面：保持最高 3x DPR（Retina/2K/4K 全分辨率渲染，画面锐利）
+    QUALITY.base=Math.min(dev,3); QUALITY.minScale=.80; QUALITY.maxScale=1;
+    QUALITY.tier=2; QUALITY.skyScale=1; QUALITY.skyHz=20;
   }
   QUALITY.scale=1; QUALITY.dpr=QUALITY.base; QUALITY.ema=16.7; QUALITY.warm=0; QUALITY.startAt=performance.now();
 }
@@ -1758,8 +1771,8 @@ qualityProfile(QUALITY.mobile);
 window.QUALITY=QUALITY;
 function setQualityTier(t){
   QUALITY.tier=Math.max(0,Math.min(2,t|0));
-  QUALITY.skyScale=QUALITY.tier<=0?0.5:(QUALITY.tier===1?(QUALITY.mobile?0.62:1):1);
-  QUALITY.skyHz=QUALITY.tier<=0?12:(QUALITY.tier===1?(QUALITY.mobile?15:30):30);
+  QUALITY.skyScale=1;                    // 夜空背景始终全分辨率缓存，保证星星/云层锐利
+  QUALITY.skyHz=QUALITY.tier<=0?8:(QUALITY.tier===1?(QUALITY.mobile?10:16):20);
   if(window.ThreeApp&&ThreeApp.setTier){ try{ ThreeApp.setTier(QUALITY.tier); }catch(_){} }
 }
 function commitQuality(){
@@ -1774,21 +1787,26 @@ function updateQuality(rawMs,now){
   // 前 ~1.6s 只做预热采样（着色器编译/资源首帧开销不计入降档判断）
   if(QUALITY.warm<40||now-QUALITY.startAt<1600){ QUALITY.warm++; QUALITY.adjAt=now; return; }
   if(now-QUALITY.adjAt<1200) return;
-  if(QUALITY.ema>29 && QUALITY.scale>QUALITY.minScale+0.001){
-    QUALITY.scale=Math.max(QUALITY.minScale,QUALITY.scale-0.14);
-    if(QUALITY.mobile&&QUALITY.ema>34&&QUALITY.tier>0) setQualityTier(QUALITY.tier-1);
+  // 流畅优先但保画质：手机掉帧先小幅降渲染倍率（草地密度/阴影档位保持不动，仍是 >1.5x 超采样），
+  // 倍率降到底仍掉帧才降场景档位；桌面保持 3D 满档，仅小幅调倍率。
+  const step=QUALITY.ema>45?0.16:0.08;      // 严重掉帧加大步长，尽快回到流畅区间
+  if(QUALITY.ema>29 && QUALITY.mobile && QUALITY.scale>QUALITY.minScale+0.001){
+    QUALITY.scale=Math.max(QUALITY.minScale,QUALITY.scale-step);
     commitQuality();
-  } else if(QUALITY.ema>34 && QUALITY.tier>0 && QUALITY.mobile){
+  } else if(QUALITY.ema>29 && QUALITY.tier>0 && QUALITY.mobile){
     setQualityTier(QUALITY.tier-1); commitQuality();
+  } else if(QUALITY.ema>31 && QUALITY.scale>QUALITY.minScale+0.001){
+    QUALITY.scale=Math.max(QUALITY.minScale,QUALITY.scale-step);
+    commitQuality();
   } else if(QUALITY.ema<18.5 && QUALITY.scale<QUALITY.maxScale-0.001 && now-QUALITY.adjAt>3000){
-    QUALITY.scale=Math.min(QUALITY.maxScale,QUALITY.scale+0.08);
-    if(QUALITY.ema<16&&QUALITY.tier<2) setQualityTier(QUALITY.tier+1);
+    QUALITY.scale=Math.min(QUALITY.maxScale,QUALITY.scale+0.06);
+    if(QUALITY.ema<16&&QUALITY.scale>0.99&&QUALITY.tier<2) setQualityTier(QUALITY.tier+1);
     commitQuality();
   }
   QUALITY.adjAt=now;
 }
 window.__perf=()=>({fps:+(1000/Math.max(1,QUALITY.ema)).toFixed(1),dpr:+QUALITY.dpr.toFixed(2),
-  scale:+QUALITY.scale.toFixed(2),tier:QUALITY.tier,mobile:QUALITY.mobile,
+  base:+QUALITY.base.toFixed(2),scale:+QUALITY.scale.toFixed(2),tier:QUALITY.tier,mobile:QUALITY.mobile,
   skyScale:QUALITY.skyScale,skyHz:QUALITY.skyHz,W:canvas?canvas.width:0,H:canvas?canvas.height:0});
 window.__qualityProfile=m=>{qualityProfile(m);commitQuality();return window.__perf();};
 function resize(){
@@ -2066,6 +2084,32 @@ function startGame(){
   requestLandscape();startBGM();
   totalScore=0;totalStars=0;totalTime=0;particles.length=0;flashTimer=0;
   loadLevel(0);screen='playing';sfx(440,.12,'triangle',.06);
+}
+// ---------- 高清资源加载门闸 ----------
+// 3D 角色/场景/高清贴图尚未就绪时先显示加载遮罩，就绪后再进入关卡；
+// 避免先渲染 2D 旧版平台地板、过一会儿再切换成 3D 草地模块的「地板换样子」跳变。
+const loadEl=document.getElementById('loading');
+let pendingStart=null, loadTimer=null, loadSince=0;
+function scene3DState(){
+  const A=window.ThreeApp;
+  if(!A) return 'offline';
+  if(A.error||A.gameError) return 'failed';
+  if(A.ready&&A.gameReady) return 'ready';
+  return 'loading';
+}
+function showLoading(on){ if(loadEl) loadEl.classList.toggle('on',!!on); }
+function enterGameWhenReady(){
+  if(scene3DState()!=='loading'){ startGame(); return; }
+  pendingStart='game'; loadSince=performance.now(); showLoading(true);
+  if(loadTimer) return;
+  loadTimer=setInterval(()=>{
+    const st=scene3DState();
+    if(st==='loading' && performance.now()-loadSince<45000) return;
+    clearInterval(loadTimer); loadTimer=null;
+    showLoading(false);
+    const p=pendingStart; pendingStart=null;
+    if(p==='game' && screen!=='playing') startGame();
+  },80);
 }
 function loadLevel(i){
   state=createLevelState(i);
@@ -3086,7 +3130,7 @@ selCards.forEach(c=>{
 EL('selBack').onclick=closeCharSelect;
 EL('selJump').onclick=()=>{ if(window.ThreeApp&&ThreeApp.triggerJump)ThreeApp.triggerJump(); };
 // 从暂停界面进入影棚时，切换角色后应回到原关卡继续，而不是重开第一关
-EL('selPlay').onclick=()=>{ if(selectReturn==='paused'){ screen='paused'; updateUI(); } else startGame(); };
+EL('selPlay').onclick=()=>{ if(selectReturn==='paused'){ screen='paused'; updateUI(); } else enterGameWhenReady(); };
 function updateUI(){
   const sel=screen==='select';
   selectUI.style.display=sel?'flex':'none';
@@ -3120,7 +3164,7 @@ function updateUI(){
     ptitle.textContent='拾星跃迁';
     psub.textContent='唯美夜空 3D · 46 关错落平台 · 机关解谜 / 写实障碍 / 多行为怪兽';
     pdata.innerHTML='键盘 ← → / A D 移动，空格 / W / ↑ 跳跃（空中再按一次二段跳；贴梯按住跳跃可攀爬，可踩头消灭怪兽）<br>弹跳板 / 消失平台 / 移动轨道 / 翻转石桥 / 推石压开关 · 手机点下方按键，跳键连点可二段跳　P 暂停　R 重开<br>游戏中点右上角角色按钮，或按 C / 数字键 1-4 可随时更换角色';
-    setBtn(btnP,'开始游戏',startGame);
+    setBtn(btnP,'开始游戏',enterGameWhenReady);
     setBtn(btnS,'角色选择（当前：'+CHAR_NAMES[selectedChar]+'）',openCharSelect);
   } else if(screen==='paused'){
     ptitle.textContent='已暂停';psub.textContent='';pdata.textContent='';
@@ -3145,7 +3189,7 @@ function updateUI(){
     ptitle.textContent='全部通关！';psub.textContent='';
     pdata.innerHTML='总分 '+totalScore+'<br>总星数 '+totalStars+' / '+LEVELS.reduce((a,l)=>a+l.stars.length,0)+
       '<br>总用时 '+fmtTime(totalTime);
-    setBtn(btnP,'再玩一次',startGame);
+    setBtn(btnP,'再玩一次',enterGameWhenReady);
   }
 }
 let evDiedBySpike=false,lastDiedBy=null;
@@ -3162,9 +3206,9 @@ window.addEventListener('keydown',e=>{
   const k=mapKey(e);
   if(k){e.preventDefault();keys.add(k);return;}
   if(e.code==='KeyP'||e.code==='Escape'){e.preventDefault();if(screen==='playing')pauseGame();else if(screen==='paused')resumeGame();}
-  else if(e.code==='KeyR'){e.preventDefault();if(screen==='playing'||screen==='paused'||screen==='failed'||screen==='cleared')restartLevel();else if(screen==='start')startGame();}
+  else if(e.code==='KeyR'){e.preventDefault();if(screen==='playing'||screen==='paused'||screen==='failed'||screen==='cleared')restartLevel();else if(screen==='start')enterGameWhenReady();}
   else if(e.code==='Enter'){e.preventDefault();
-    if(screen==='start'||screen==='victory')startGame();
+    if(screen==='start'||screen==='victory')enterGameWhenReady();
     else if(screen==='cleared')nextLevel();
     else if(screen==='failed')restartLevel();
     else if(screen==='paused')resumeGame();}

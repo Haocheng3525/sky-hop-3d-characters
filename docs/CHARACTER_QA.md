@@ -185,3 +185,14 @@
 - **尖刺陷阱**：警示台面抬升到 `deckTop = base + 1.7`（高于地形模块 ±1.3 起伏，不被草丛埋没），陷阱横向范围（`tr.w/2+8.5`）清草露出铁板；铁板加宽到 `tr.w+4.6`，铁面提亮 `#e6dac2`，四边改为无贴图亮赭橙警示框 `#ff8a26`（自发光 0.55 恒亮）；钢刺高 `tr.h+11=33`、宽 `tr.w+3.2`，顶点色渐变改为 `u^1.9`（大部分为磨亮钢尖 `#f5f0e4`）+ 冷月自发光 `0x4a5878×0.24`；触发距离放宽到 250px（维持 295px），升起时间 0.15s、回落 0.5s，并在 380px 内铁板先微掀 0.07rad 作为预兆；碰撞宽仍为 `tr.w+2`，`getSpikeTriangles/getSpikeHitbox` 未改。
 - **3D 白色固体云全部移除**：删除 `renderGame()` 的 3D 云循环、`restyleClouds()`、云材质染色逻辑；彩云仅由天空着色器绘制。
 - 实拍：`tests/evidence/vis_grass_closeup.png`（近景密草+雏菊+高耸亮钢尖刺）、`vis_grass_gameplay.png`、`vis_grass_near_spike_up.png`（常规机位）、`vis_grass_near_spike_dust.png`、`vis_grass_spike_hidden.png`；`tests/_smoke.mjs` 无异常、`three_bg_regression.mjs` 8/8。
+
+## 17. 超清高画质（桌面/手机）+ 流畅自适应 + 修复「进关先闪旧地板」（2026-12-26）
+用户要求：电脑端与手机端都超清高画质（人物/背景/地板/草丛），必须超级流畅；并修复点击开始后先显示旧版 2D 程序化平台、过一会才切到 3D 草地模块的问题。
+
+- **加载门闸（修复地板换样子）**：之前 `startGame()` 直接切 `screen='playing'`，若 `ThreeApp.ready && ThreeApp.gameReady` 尚未就绪，`render()` 回退 2D 程序化平台，等 GLB/PMREM/PBR 就绪后再切 3D。现新增 `enterGameWhenReady()` + `#loading` 遮罩（「正在载入超清角色与场景…」）：点击开始 / Enter / R / 重玩均先检查 `scene3DState()`（`offline/failed/loading/ready`），`loading` 时显示遮罩并每 80ms 轮询，就绪后自动 `startGame()`；加载失败或超 45s 兜底直接进入。`A.gameError` 在 `initGame` 的 catch 中标记。保证进入 `playing` 的每一帧都是 3D 草地场景，不再闪现旧地板。
+- **超清分辨率**：`QUALITY` 桌面 `base=min(dpr,3)`、`minScale=.80`，tier2；手机 `base=min(dpr,2.25)`、`minScale=.72`，tier1（2x 屏渲染 2.25x、3x 屏渲染 2.25x 超采样）；`skyScale` 恒为 1（夜空 FBO 全分辨率，仅降刷新率 `skyHz`：桌面 20Hz / 手机 10Hz / 低档 8Hz），`FS_SKY` 精度 `highp`。2D 画布与 3D 画布同分辨率（`resize()` 统一 `QUALITY.dpr`），`canvas.imageSmoothingEnabled` 与 3D `antialias:true` 保持。
+- **材质/模型/几何提档**：程序化 PBR 贴图 `TX 512→1024`（`TS=TX/512` 统一缩放噪声/绘制/法线强度）；草地地形模块细分 `10×5`（起伏与倒角接缝更细腻、顶点色 AO）；草叶改为两段弯曲几何（`rows` 三行 3 段 5 顶点，自然弯垂）；雏菊更大更亮更多（花瓣 `#ffffff/#fff3b8/#eadcff`、`sc=3.1+d*1.4`、花心 `#ffd23e`、`nFlower≈8–12`）；角色/场景 GLB 贴图各向异性 `A.maxAniso=min(16, GPU 上限)`；主光 0.95 / 半球光 0.48–0.50 微调提亮。
+- **流畅优先但保画质**：掉帧（EMA>29ms）时手机先按 0.08（严重 EMA>45 按 0.16）小幅降渲染倍率，草密度/阴影档位保持满配；倍率降到底（0.72×）仍掉帧才降 tier；桌面保持 tier2 仅微调倍率。回稳（EMA<18.5 且间隔 >3s）再小步回升，`__perf()` 增加 `base` 字段。
+- **验证**（无头 Edge + CDP，真实移动端/桌面模拟）：新增 `tests/quality_mobile_check.mjs`（手机 844×390 dsf=3 Android UA 触控 / 桌面 1280×720 dsf=2），12/12 PASS：G1 未就绪时先显示加载遮罩且不切 `playing`；G2 进入 `playing` 每帧 `ready&&gameReady`（无旧地板帧）；Q1 初始档位/倍率上限（手机 base 2.25 tier1 / 桌面 base 2 tier2）；Q2 2D/3D 画布同分辨率、`skyScale=1`、无异常；Q3 手机初始 dpr 2.25、画布 1559×878（≥1400），桌面 dpr 2、画布 2560×1440；Q4 0 异常。另 `three_anim_regression.mjs` 22/22、`three_bg_regression.mjs` 8/8、`char_switch_regression.mjs` 5/5 全通过。实拍 `tests/evidence/vis_quality_mobile_idle/run.png`、`vis_quality_desktop2x_idle/run.png`、`vis_nailong_jump.png`（奶龙+密草+彩云+双子座同框）。
+- **局限**：无头环境为软件光栅（约 11–13fps），实际手机 GPU 帧率需真机确认；自适应在前 1.6s 预热期后才开始降档，属预期。
+- **发布**：`https://star-hop-65189.app.workbuddy.host/?sharecode=S3EP6Q4CH2`（手机/电脑均可直接打开）。

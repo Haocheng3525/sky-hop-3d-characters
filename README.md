@@ -1,5 +1,12 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v1.3（2026-12-26）：超清高画质（桌面/手机）+ 流畅自适应 + 加载门闸
+
+- **修复「进关先见旧地板再变草地」**：新增 `enterGameWhenReady()` 加载门闸与 `#loading` 遮罩，3D 场景（`ready&&gameReady`）未就绪时先遮蔽并自动等待，进入 `playing` 即 3D 草地，不再闪现 2D 程序化平台（`A.gameError` 兜底）。
+- **超清画质**：桌面 `min(dpr,3)`、手机 `min(dpr,2.25)`；夜空 FBO 全分辨率缓存（`skyScale=1`，仅降刷新率）+ `FS_SKY highp`；程序化 PBR 贴图 512→1024、地形模块 10×5 细分、两段弯曲草叶、更大更亮的雏菊、GLB 贴图各向异性 16、灯光微调。
+- **流畅自适应**：掉帧先小步降渲染倍率（0.08，严重 0.16）保草密度/阴影满档，到底再降 tier；回稳自动回升；`__perf()` 加 `base`。
+- **验证**：新增 `tests/quality_mobile_check.mjs` 12/12 PASS（门闸无旧地板帧、手机 dsf3 初始 dpr 2.25 / 1559×878、桌面 2x 2560×1440、0 异常）；三回归 22/22、8/8、5/5。详见 `docs/CHARACTER_QA.md` 第 17 节。
+
 ## v1.2（2026-12-25）：奶龙角色 + 画质/性能优化 + 夜空与草地改造
 
 - 新增第 5 个角色 **奶龙**（`game/assets/characters/nailong.glb`，700 KB，14,606 顶点 / 28,916 三角，单 mesh 顶点色 PBR，T-pose，1.0m 高），替换原「跑酷主角」；由 `tools/make_nailong_glb.py`（纯 Python 标准库、确定性）生成。卡片 `cards/nailong.png`（480×600 透明 PNG）。
