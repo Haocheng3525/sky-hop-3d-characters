@@ -1,5 +1,16 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v1.5（2026-12-26）：玩法升级——星刃冲刺 + 金冠星 + 星之护盾 + 连击倍率
+
+- **星刃冲刺（dash）**：`Shift`（左右均可）/ `K` / 手机右下双箭头键。地面与空中均可发动（空中每次腾空 1 次），速度 620、持续 0.16s、冷却 0.72s；冲刺中空中重力 ×0.22 短暂抗衡并可撞碎 walker/flyer/beast（击杀 +150 分，计入连击），HUD 冲刺条实时显示「就绪 / 冲刺中 / 冷却」。
+- **金冠星**：每关 2–3 枚（共 124 枚），单枚 300 分，3D 为暖金大星 + 双星叠转，2D 备用路径同步绘制；过关结算单独列出「金冠 +N」。
+- **星之护盾**：每关 1 枚（共 46 枚）冰蓝星，拾取叠 1 层（上限 2 层）；满层再拾取转化 +150 分。致命判定统一走 `tryDie()`：有护盾则消耗 1 层并传送回最近安全点、附 1.3s 无敌，不清空连击与得分；3D 表现为肩周冰蓝光球 + 每层环绕小星。
+- **连击倍率**：拾星 / 金冠 / 踩头 / 冲刺击杀均在 2.8s 窗口内累加连击，每 3 连击 +1 倍率（上限 ×5），倍率加成 `round(base×(mult-1))` 累加到本关附加分；HUD 显示 `×N 连击` 并带弹跳动效，结算列出「连击/击杀 +N（最高 ×N）」。
+- **碰撞与安全点**：`stepPhysics` 新增安全点记录（站立 0.25s 且附近无尖刺），护盾保命传送与无敌计时均在 CORE 内完成；`goldStars/shieldStars` 拾取与 `comboT` 递减也下沉到 CORE，便于无头测试。
+- **拾取物按运行时地形重排**：`tools/apply_bonus_pickups.mjs` 改为用 `new Function` 执行 CORE 取得运行时 `LEVELS`（含平台 y 重算与 `mech` 挂接），排除出生/终点/机关平台，校验 46 关：`insidePlatform 0 / reachIssue 0 / nearSpike 0 / badY 0`（`gold 124 / shield 46`，每关 gold 2–3 + shield 1，`y≥90`）。
+- **验证**：新增 `tests/gameplay_upgrade_check.mjs` 8/8 PASS（冲刺地面/空中次数与冷却、金冠与 6 连击 ×3、护盾叠层/溢出/两次保命、冲刺撞怪、终点结算、46 关拾取物数据）；`tests/gameplay_browser_check.mjs` 18/18 PASS（无头 Edge 实机：HUD/冲刺键不重叠、D+Shift 冲刺与冷却、金冠/连击/护盾/保命传送/结算公式与面板、手机 844×390 布局、`btnDash` 触控，0 异常）。回归：`double_jump` 0 失败、`quality_mobile_check` ALL PASS、`three_anim_regression` / `three_bg_regression` / `char_switch_regression` / `levels46_acceptance`（bad:0, glErr:0）/ `polish_acceptance`（0/7）全通过。实拍 `tests/evidence/gp_start.png`、`gp_pickups.png`、`gp_shield_aura.png`、`gp_cleared.png`、`gp_mobile.png`。
+- **已知既有问题（非本轮引入）**：`tests/playthrough46.mjs` 在 23 关报 `no_path_found`（L1/L3/L46 等），用 v1.4 备份 `index.html` 运行 L1 同样复现，为该脚本 DFS 在机关/重排地形上的既有局限，与本轮拾取物/冲刺改动无关。详见 `docs/CHARACTER_QA.md` 第 19 节。
+
 ## v1.4（2026-12-26）：卡顿根治（静态草地缓存）+ 节点降载 + 清晰度下限
 
 - **根因修复**：`renderGame()` 原先每帧重建整屏草地（桌面约 22 万实例、~15MB/帧 GPU 上传）导致电脑卡死；改为按平台的静态缓存（`buildPlatform/ensurePlatforms/clearPlatformCache`，`StaticDrawUsage` 一次上传），每帧仅切换可见性并更新动态物件，后台 4ms/帧预取其余平台。

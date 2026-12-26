@@ -1353,6 +1353,19 @@
       if(s.collected||!visible(s.x,camX,100))continue;
       put('star',s.x,WY(s.y+11)+Math.sin(t*3+s.phase)*3,22,19,19,0,t*1.8,0xffe07a);
     }
+    // 金冠星（300 分）：更大更暖的金橙双层星；星之护盾（冰蓝）：蓝白双层星（直接覆盖材质色，避免金色底乘蓝变绿）
+    for(const s of st.goldStars||[]){
+      if(s.collected||!visible(s.x,camX,110))continue;
+      const yy=WY(s.y+12)+Math.sin(t*2.6+s.phase)*4;
+      put('star',s.x,yy,20,35,35,0,t*1.3,0,{paint:0xc86a00,emit:0xff7a00,emitI:.10});
+      put('star',s.x,yy,22,23,23,0,-t*2.4,0,{paint:0xf08a00,emit:0,emitI:0});
+    }
+    for(const s of st.shieldStars||[]){
+      if(s.collected||!visible(s.x,camX,110))continue;
+      const yy=WY(s.y+12)+Math.sin(t*2.9+s.phase)*4;
+      put('star',s.x,yy,20,31,31,0,-t*1.5,0,{paint:0x1f86f0,emit:0x156fe0,emitI:.16});
+      put('star',s.x,yy,22,21,21,0,t*2.2,0,{paint:0x38a8ff,emit:0x1a7fe8,emitI:.12});
+    }
     const ex=st.level.exit;
     put('flag',ex.x,WY(ex.y)-2,14,38,58,0,0,0xffd0a0);
     // 尘土粒子（重力 + 淡出收缩）
@@ -1404,6 +1417,39 @@
       ch.holder.scale.set(64*sx,64*sy,64*sx);
       ch.holder.rotation.set(0,0,0);
       posePuppet(ch,{runK:mk,airK:an.airK,landK,phase:ph,t:tm,rising:(pl.vy||0)<0,airT:an.airT||0});
+    }
+    // 新玩法光效：星之护盾光环 / 无敌闪烁 / 星刃冲刺拖尾（加色混合球体，低开销）
+    if(!A._aura){
+      A._aura={};
+      for(const [k,c] of [['shield',0x8fd0ff],['invuln',0xffffff],['dash',0xffe08a]]){
+        const m=new THREE.Mesh(new THREE.SphereGeometry(1,14,10),
+          new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.2,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));
+        m.visible=false; A.gameRoot.add(m); A._aura[k]=m;
+      }
+    }
+    const au=A._aura;
+    au.shield.visible=false; au.invuln.visible=false; au.dash.visible=false;
+    const pcy=WY(pl.y+pl.h/2);
+    if((st.shield||0)>0){
+      const m=au.shield, rr=44+Math.sin(t*7)*2.2; m.visible=true;
+      m.position.set(pxx,pcy,20); m.scale.set(rr,rr*1.16,rr);
+      m.material.opacity=.06+.035*Math.min(2,st.shield)+.015*Math.sin(t*9);
+      // 每层护盾一颗环绕玩家的冰蓝星（最直观的层数指示，与 HUD 圆点一致）
+      const n=Math.min(2,st.shield|0);
+      for(let i=0;i<n;i++){
+        const a=t*3.2+i*Math.PI+(n===1?Math.PI*0.5:0);
+        put('star',pxx+Math.cos(a)*36,pcy+Math.sin(a)*30-7,26,16,16,0,a*0.8,0,{paint:0x38a8ff,emit:0x1a7fe8,emitI:.14});
+      }
+    }
+    if((st.invuln||0)>0){
+      const m=au.invuln; m.visible=true;
+      m.position.set(pxx,pcy,20); m.scale.set(46,54,46);
+      m.material.opacity=.07+.10*Math.abs(Math.sin(t*18));
+    }
+    if((st.dashT||0)>0){
+      const m=au.dash, dir=st.dashDir||1; m.visible=true;
+      m.position.set(pxx-dir*24,pcy,17); m.scale.set(74,26,26);
+      m.material.opacity=.40*Math.min(1,(st.dashT||0)/.16);
     }
     r.render(sc,gameCam);
     return true;
