@@ -13,9 +13,9 @@
     {id:'bean',   name:'憨豆先生', file:'bean.glb',   card:'assets/characters/cards/bean.png',   desc:'动画原型 · 西装红领带'},
     {id:'nailong',name:'奶龙',     file:'nailong.glb',card:'assets/characters/cards/nailong.png',desc:'奶黄圆润 · 橘色小角 · 奶萌表情'},
     {id:'monster',name:'怪兽伙伴', file:'monster.glb',card:'assets/characters/cards/monster.png',desc:'圆润有机 · 生物表皮 · 柔和眼睛'},
-    {id:'chaorenqiang',name:'超人强',    file:'chaorenqiang.glb',card:'assets/characters/cards/chaorenqiang.png',desc:'金色背头 · 蓝金战衣 · 盾牌徽章'},
-    {id:'bobi',       name:'波比',       file:'bobi.glb',       card:'assets/characters/cards/bobi.png',       desc:'蓝框眼镜 · 黄领结 · 卷卷蓝发'},
-    {id:'zhuzhuxia',  name:'猪猪侠',     file:'zhuzhuxia.glb',  card:'assets/characters/cards/zhuzhuxia.png',  desc:'红色战衣 · 呆毛 · 黄色徽章'}
+    {id:'chaorenqiang',name:'超人强',    file:'chaorenqiang.glb',card:'assets/characters/cards/chaorenqiang.png',desc:'蓝色眼罩 · 火焰金发 · 蓝金战衣'},
+    {id:'bobi',       name:'波比',       file:'bobi.glb',       card:'assets/characters/cards/bobi.png',       desc:'蓝色冲天发 · 墨镜 · 蓝战衣'},
+    {id:'zhuzhuxia',  name:'猪猪侠',     file:'zhuzhuxia.glb',  card:'assets/characters/cards/zhuzhuxia.png',  desc:'红色连帽战衣 · 黄额饰 · 金肚徽'}
   ];
   // 移动端/低端设备检测（与 index.html isMobileDevice 同口径）
   function detectMobile(){
@@ -54,9 +54,9 @@
     bean:   {crotchY:.325,hipY:.355,kneeY:.200,legX:.048,shoulderY:.530,armX0:.105,elbowX:.245,wristX:.32,armBand:.068,neckY:.655,spineY:.440,chestY:.480,waistY:.3975,ankleY:.055,toeY:.015},
     nailong:{crotchY:.155,hipY:.190,kneeY:.098,legX:.108,shoulderY:.470,armX0:.215,elbowX:.300,wristX:.360,armBand:.070,neckY:.590,spineY:.350,chestY:.440,waistY:.270,ankleY:.048,toeY:.015},
     monster:{crotchY:.155,hipY:.190,kneeY:.090,legX:.096,shoulderY:.475,armX0:.225,elbowX:.335,wristX:.38,armBand:.066,neckY:.560,spineY:.300,chestY:.400,waistY:.245,ankleY:.060,toeY:.015},
-    chaorenqiang:{crotchY:.185,hipY:.215,kneeY:.105,legX:.105,shoulderY:.470,armX0:.215,elbowX:.325,wristX:.415,armBand:.070,neckY:.600,spineY:.335,chestY:.435,waistY:.265,ankleY:.055,toeY:.015},
-    bobi:   {crotchY:.155,hipY:.190,kneeY:.090,legX:.115,shoulderY:.470,armX0:.215,elbowX:.320,wristX:.400,armBand:.070,neckY:.585,spineY:.330,chestY:.430,waistY:.260,ankleY:.050,toeY:.015},
-    zhuzhuxia:{crotchY:.175,hipY:.210,kneeY:.100,legX:.108,shoulderY:.470,armX0:.215,elbowX:.320,wristX:.390,armBand:.070,neckY:.595,spineY:.335,chestY:.435,waistY:.265,ankleY:.055,toeY:.015}
+    chaorenqiang:{crotchY:.165,hipY:.195,kneeY:.100,legX:.075,shoulderY:.505,armX0:.155,elbowX:.265,wristX:.355,armBand:.075,armZ:.105,headFrom:.585,neckY:.640,spineY:.360,chestY:.450,waistY:.275,ankleY:.050,toeY:.015},
+    bobi:   {crotchY:.105,hipY:.135,kneeY:.060,legX:.070,shoulderY:.395,armX0:.135,elbowX:.235,wristX:.320,armBand:.058,armZ:.075,headFrom:.455,neckY:.560,spineY:.300,chestY:.395,waistY:.215,ankleY:.032,toeY:.010},
+    zhuzhuxia:{crotchY:.110,hipY:.140,kneeY:.065,legX:.082,shoulderY:.458,armX0:.150,elbowX:.265,wristX:.350,armBand:.060,headFrom:.515,neckY:.570,spineY:.320,chestY:.415,waistY:.235,ankleY:.036,toeY:.012}
   };
   const BONE_NAMES=['hips','waist','spine','chest','neck','head','clavL','armL','foreL','handL','clavR','armR','foreR','handR','thighL','shinL','footL','toeL','thighR','shinR','footR','toeR'];
   const sstep=(a,b,v)=>{ const t=Math.max(0,Math.min(1,(v-a)/(b-a))); return t*t*(3-2*t); };
@@ -82,7 +82,9 @@
       const x=P.getX(i), y=P.getY(i), z=P.getZ(i), ax=Math.abs(x);
       // 手臂权重：肩高带 + 锁骨/上臂/前臂/手掌横向平滑过渡
       const band=1-sstep(S.armBand,S.armBand+0.035,Math.abs(y-S.shoulderY));
-      const wArm=sstep(S.armX0-0.055,S.armX0+0.02,ax)*band;
+      const zGate=S.armZ?(1-sstep(S.armZ,S.armZ+0.04,Math.abs(z))):1;   // 贴图模型：排除同高度的大脸颊/头部外壳
+      let wArm=sstep(S.armX0-0.055,S.armX0+0.02,ax)*band*zGate;
+      if(S.headFrom&&y>=S.headFrom) wArm=0;
       const wLeg=1-sstep(S.crotchY-0.02,S.hipY+0.025,y);     // 腿部（裆以下）
       const torso=Math.max(0,1-wArm-wLeg);
       W.fill(0);

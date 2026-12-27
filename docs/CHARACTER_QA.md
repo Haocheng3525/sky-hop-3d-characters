@@ -264,3 +264,17 @@
   - 玩法与模式回归全通过：`modes_core_check` 9/9、`modes_browser_check` 21/21、`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18。
 - **实拍**：`tests/evidence/gg_select_desktop.png`、`gg_select_mobile.png`、`gg_studio_chaorenqiang.png`、`gg_studio_bobi.png`、`gg_studio_zhuzhuxia.png`、`gg_game_chaorenqiang.png`、`gg_game_bobi.png`、`gg_game_zhuzhuxia.png`。
 - **限制**：新增 3 个 GLB 合计约 1.70MB（与奶龙同量级，远小于早期 15MB 级模型），不改变静态草地缓存与画质档位；手机 GPU 实际帧率仍需真机确认。线上链接本轮未重新部署，待用户确认。
+
+## 22. 三角色按官方设定图重做为高清贴图 3D 模型（2026-12-27）
+用户反馈 v1.7 程序化模型「还是不像」「要细节、和原图一模一样」「我之前的角色怎么建造的，这三个角色就怎么建造」「波比要蓝色冲天发带墨镜的原生态波比不要任何战甲」。据此推翻 v1.7 程序化顶点色方案，改用与原 minion/bean/monster 同级别的高清贴图 3D 资产。
+
+- **纠偏过程**：v1.7 初版波比误做经典版（针织帽＋黑框眼镜＋棕背带裤）→ 又误判为五灵飞甲蓝盔甲版 → 最终确认并交付**蓝色冲天发＋蓝黑一体墨镜＋蓝色战衣、无任何战甲**的波比；超人强按官方经典蓝金版，猪猪侠按官方红色连帽版。
+- **生产管线**：官方设定图（`searched-images/`）→ 图形生成 3 张白底 T-pose 参考图（`tools/gen3d_refs/{cq_tpose,bobi_blue_tpose,zzx_tpose}.jpg`，`submit_image_to_3d.py` 提交）→ 图生 3D（PBR，30 万面）→ `tools/pack_gen3d_glb.py` 归一化打包。打包内容：烘焙节点 +90°X 旋转、Y-up、+Z 正面、身高精确 1.000、脚底 y=0、X/Z 居中；贴图缩至 1024（baseColor/ORM→JPEG，normal→PNG）；单 scene/node/mesh/primitive，uint32 索引，PBR metallicRoughness 材质。
+- **成品**（均为带 3 张贴图的 300k 三角模型，与原 15MB 角色同级）：
+  - `chaorenqiang.glb` 9,501,828 B / 173,999 顶点 / 300,000 三角，bbox x±0.417、y 0→1、z±0.229；手臂带 y 0.473–0.565。
+  - `bobi.glb` 9,580,516 B / 175,031 顶点 / 299,940 三角，bbox x±0.384、y 0→1、z±0.230；手臂带 y 0.354–0.45。
+  - `zhuzhuxia.glb` 9,477,576 B / 175,954 顶点 / 300,004 三角，bbox x±0.443、y 0→1、z±0.282；手臂带 y 0.418–0.51。
+- **蒙皮适配**：`RIGS` 按实测重设三者 `shoulderY/crotchY/kneeY/armX0/elbowX/wristX/armBand/neckY/chestY/spineY/waistY`；`buildPuppet` 增加可选 `armZ`（按 z 厚度阈值排除同高度大脸颊/头壳）与 `headFrom`（头底以上不参与手臂权重），修复 Q 版大头角色脸颊/hood 被误分到手臂产生的红翼/拉丝，以及 z 门限过紧导致手指被切出的尖刺；猪猪侠最终不设 armZ 避免手指被切。
+- **卡片与实机**：`tests/_regen_cards.mjs` 重生成 7 张卡片（`chaorenqiang.png 141,693 B`、`bobi.png 156,944 B`、`zhuzhuxia.png 189,261 B`）；实拍 `gg_select_desktop.png`、`gg_game_{chaorenqiang,bobi,zhuzhuxia}.png` 等 8 张已更新。
+- **验证**：`tests/ggbond_chars_check.mjs` 11/11 PASS；`tests/char_switch_regression.mjs` 8/8 PASS；`tests/three_anim_regression.mjs` 21/21 PASS；`tests/modes_core_check.mjs` 9/9、`tests/modes_browser_check.mjs` 21/21（首跑「符文解谜通关」1 项因加载更重时序抖动失败，重跑全过）、`tests/gameplay_upgrade_check.mjs` 8/8、`tests/gameplay_browser_check.mjs` 18/18（首跑 1 项时序抖动，重跑全过）。
+- **说明**：v1.7 程序化生成脚本已归档为 `tools/legacy/make_ggbond_chars_glb_v1_procedural.py`，不再为交付资产来源；`tools/gen3d_refs/` 保存 T-pose 参考图与提交脚本。模型为按官方设定图重建的高还原版本，非官方原始模型文件；线上链接本轮未重新部署，待用户确认。

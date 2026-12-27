@@ -1,5 +1,14 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v1.8（2026-12-27）：三角色按官方设定图重做为高清贴图 3D 模型（与原有 4 角色同级别）
+
+- **问题**：v1.7 的程序化顶点色模型只有 1.1–1.9 万顶点、无贴图，精细度与原有 minion/bean/monster（约 30 万顶点、3 张 PBR 贴图、15MB）差一个量级，且造型偏离官方设定（用户反馈「不像」「和原图一模一样」「之前角色怎么建造的这三个就怎么建造」）。
+- **做法**：图形生成 3D（image-to-3D + PBR）流程。官方设定图 → 生成标准 T-pose 白底参考图（3 张，存 `tools/gen3d_refs/`）→ 图生 3D（30 万面 + PBR 贴图）→ `tools/pack_gen3d_glb.py` 归一化：烘焙节点旋转、Y-up/+Z 正面、高度精确 1.00、脚底 y=0、X/Z 居中，贴图 1024（baseColor/ORM JPEG + normal PNG），输出单 mesh/单 primitive 带贴图的 GLB。
+- **角色版本纠偏**（波比共试错 3 版）：最终交付为**蓝色冲天发 + 蓝黑墨镜 + 蓝色战衣（无战甲）**的波比；超人强为蓝紧身衣 + 金色眼罩黄眼圈 + 橙金火焰发 + 金Ⅲ胸徽；猪猪侠为红色连帽衣 + 额头双黄 visor + 金腕带 + GG 肚徽。
+- **资产**：`chaorenqiang.glb` 9.50MB / 174.0k 顶点 / 300k 三角；`bobi.glb` 9.58MB / 175.0k 顶点 / 299.9k 三角；`zhuzhuxia.glb` 9.48MB / 176.0k 顶点 / 300.0k 三角（各含 baseColor/normal/ORM 3 张贴图，与原 15MB 角色同级别）。
+- **蒙皮适配**：`RIGS` 按新模型实测重设关节比例；`buildPuppet` 新增可选 `armZ`（按前后厚度排除同高度大脸颊）与 `headFrom`（头壳以下才参与手臂权重），解决大头 Q 版角色的脸颊/兜帽被误分到手臂导致拉扯的问题。
+- **验证**：`ggbond_chars_check` 11/11 PASS、`char_switch_regression` 8/8 PASS、`three_anim_regression` 21/21 PASS；`modes_core_check` 9/9、`modes_browser_check` 21/21（首跑 1 项时序抖动，重跑全过）、`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18。卡片与实机截图已更新（`gg_select_desktop.png`、`gg_game_*.png`）。
+
 ## v1.7（2026-12-27）：新增 3 个可切换角色——超人强 / 波比 / 猪猪侠
 
 - **角色总数 4 → 7**：黄色胶囊、憨豆先生、奶龙、怪兽伙伴、**超人强、波比、猪猪侠**；影棚与关卡内均可切换，共用统一 22 骨自动蒙皮与待机/奔跑/跳跃/落地动画。
