@@ -1,5 +1,20 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v1.6（2026-12-27）：整体玩法类型升级——6 种玩法机制轮换 + 复合挑战
+
+- **问题**：v1.5 只是在「跳一跳吃星星到终点」上叠加道具/冲刺，46 关胜负条件与玩家目标完全相同，玩法依然单一。
+- **6 种玩法机制**（46 关按教学→引入→混合轮换，任意连续 3 关主模式不重复；手机端仍为 4 键，0 新增按钮）：
+  - **星轨闯关 classic（9 关）**：原跑跳到终点，收星叠连击。
+  - **限时竞速 race（10 关）**：`timeLimit = ceil(width/(170+40(L-1)/45))+4`（20–30s），倒计时归零即失败，HUD 主指标切为「倒计时」，过关附加分 ×1.2。
+  - **星蚀逃生 escape（6 关）**：身后「星蚀潮」以分段速度 140→205px/s（含移动/消失/翻转机关关 ≤180）推进，开局 1s 宽限、初始安全距 340px，被追上即失败；护盾保命同时把潮压回 340px 之后；3D 加色能量墙 + 2D 兜底，过关附加分 ×1.2。
+  - **怪兽清剿 purge（8 关）**：必须踩头或冲刺撞碎 `ceil(0.8×killable)` 只怪兽才能解锁终点，路线可逆、目标从躲避变主动清剿，过关附加分 ×1.3。
+  - **符文解谜 puzzle（5 关）**：按运行时平台生成 3–5 枚紫色星核符文（共 18 枚，不嵌平台/不贴尖刺），全亮才开终点；HUD 显示 `符文 lit/total`，3D 紫星 + 终点能量锁。
+  - **星核坚守 survival（8 关）**：进入 480px 蓝色光环后启动 18–31s 坚守倒计时，每 6s 一波、0.55s 预警刷巡逻兽（同屏上限 6、距玩家 ≥180px），撑满即通关，过关附加分 ×1.15。
+- **复合挑战**：L21/L30/L35/L41/L44/L46 叠加第二重规则（如竞速+星蚀、坚守+星蚀），由 `modeParams` 驱动，不新增操作。
+- **入口与反馈**：开始面板 6 个模式快捷按钮直达对应首关；HUD 模式徽章 `#modeChip`、主指标按模式切换、进度条显示目标与解锁状态；失败/过关面板展示模式名与超时/被星蚀吞没文案；46 关开场提示逐关唯一且无机关重复拼接。
+- **结构**：顶层 `level.mode` + `level.modeParams`，运行时状态全放 `state` 浅拷贝，不污染 `LEVELS` 与 3D 平台缓存；`CONFIG.modes` 集中参数；`tools/apply_modes.mjs` 按 CORE 运行时地形确定性生成。
+- **验证**：新增 `tests/modes_core_check.mjs` 9/9 PASS、`tests/modes_browser_check.mjs` 21/21 PASS（无头 Edge 实机：模式快捷入口、6 模式 HUD/胜负/锁门/刷怪/3D 特效、L21 复合、手机 844×390 布局，0 异常），留存 `md_start / md_escape_close / md_puzzle / md_purge_cleared / md_survival / md_mobile` 六张实拍。既有回归全通过：`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18、`double_jump` 0 失败、`quality_mobile_check` ALL PASS、`three_anim_regression` ALL PASS、`three_bg_regression` ALL PASS、`char_switch_regression` ALL PASS、`levels46_acceptance` glErr:0、`polish_acceptance` 0/7。详见 `docs/CHARACTER_QA.md` 第 20 节。
+
 ## v1.5（2026-12-26）：玩法升级——星刃冲刺 + 金冠星 + 星之护盾 + 连击倍率
 
 - **星刃冲刺（dash）**：`Shift`（左右均可）/ `K` / 手机右下双箭头键。地面与空中均可发动（空中每次腾空 1 次），速度 620、持续 0.16s、冷却 0.72s；冲刺中空中重力 ×0.22 短暂抗衡并可撞碎 walker/flyer/beast（击杀 +150 分，计入连击），HUD 冲刺条实时显示「就绪 / 冲刺中 / 冷却」。

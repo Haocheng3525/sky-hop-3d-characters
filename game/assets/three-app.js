@@ -1451,6 +1451,54 @@
       m.position.set(pxx-dir*24,pcy,17); m.scale.set(74,26,26);
       m.material.opacity=.40*Math.min(1,(st.dashT||0)/.16);
     }
+    // 多玩法机制可视化：星蚀潮墙 / 星核符文 / 坚守光环边界 / 终点能量锁
+    if(!A._modeFX){
+      A._modeFX={};
+      const mk=(color)=>{
+        const m=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),
+          new THREE.MeshBasicMaterial({color,transparent:true,opacity:.3,depthWrite:false,
+            blending:THREE.AdditiveBlending,toneMapped:false}));
+        m.visible=false; A.gameRoot.add(m); return m;
+      };
+      A._modeFX.tide=mk(0xff3d7f); A._modeFX.tideCore=mk(0xff9ec4);
+      A._modeFX.lock=mk(0xff5a6e); A._modeFX.arenaL=mk(0x63d2ff); A._modeFX.arenaR=mk(0x63d2ff);
+    }
+    const fx=A._modeFX;
+    for(const k in fx) fx[k].visible=false;
+    if((st.tideSpeed||0)>0 && visible(st.tideX,camX,280)){
+      const tx=st.tideX, pulse=.30+.05*Math.sin(t*9);
+      fx.tide.visible=true; fx.tide.position.set(tx-34,WY(270),18);
+      fx.tide.scale.set(68,620,20); fx.tide.material.opacity=pulse;
+      fx.tideCore.visible=true; fx.tideCore.position.set(tx-8,WY(270),20);
+      fx.tideCore.scale.set(16,620,22); fx.tideCore.material.opacity=.52;
+    }
+    for(const r of st.runes||[]){
+      if(!visible(r.x,camX,110))continue;
+      const yy=WY(r.y)+Math.sin(t*3+(r.phase||0))*4;
+      if(r.lit){
+        put('star',r.x,yy,25,15,15,0,t*1.1,0,{paint:0x2fd6a8,emit:0x20c997,emitI:.18});
+      } else {
+        put('star',r.x,yy,20,32,32,0,t*1.6,0,{paint:0x7c4dff,emit:0x9d6bff,emitI:.22});
+        put('star',r.x,yy,22,18,18,0,-t*2.5,0,{paint:0xd8c4ff,emit:0,emitI:0});
+      }
+    }
+    if((st.holdTotal||0)>0){
+      const ax=st.arenaX||0, aw=st.arenaW||480;
+      for(const [m,x] of [[fx.arenaL,ax],[fx.arenaR,ax+aw]]){
+        if(!visible(x,camX,180))continue;
+        m.visible=true; m.position.set(x,WY(260),18); m.scale.set(7,520,16);
+        m.material.opacity=.32+.08*Math.sin(t*6);
+      }
+    }
+    if(st.exitLocked){
+      const ex=st.level.exit;
+      if(visible(ex.x,camX,140)){
+        fx.lock.visible=true; fx.lock.position.set(ex.x,WY(ex.y-38),16);
+        fx.lock.scale.set(9,98,16); fx.lock.material.opacity=.45+.1*Math.sin(t*8);
+      }
+    }
+    for(const b of st.level.beasts||[]) if((b.armDelay||0)>0 && visible(b.x+b.w/2,camX,120))
+      put('bomb',b.x+b.w/2,WY(b.y+b.h),27,34,34,t*8,0,0,{paint:0xff4d4d,emit:0xff3322,emitI:.3});
     r.render(sc,gameCam);
     return true;
   };

@@ -223,3 +223,24 @@
   - 回归：`double_jump`（0 失败）、`quality_mobile_check`（ALL PASS）、`three_anim_regression`（22/22）、`three_bg_regression`（8/8）、`char_switch_regression`（5/5）、`levels46_acceptance`（bad:0, thrown:0, glErr:0）、`polish_acceptance`（0/7）、`_smoke`（READY true，无 renderErr）。
   - **既有问题说明**：`tests/playthrough46.mjs` 仍为 23/46 通过、23 关 `no_path_found`（如 L1 probes 4056、L46 probes 7852）；已用 v1.4 备份 `index.html` 对 L1 复跑同样 `no_path_found`，证实为该脚本 DFS 在机关/重排地形上的历史局限，非本轮 CORE 改动引入（本轮新增拾取物均为可选收集，不阻塞通关）。`selfcheck.mjs` / `sh15_acceptance.mjs` / `mobile_acceptance.mjs` 亦存在 v1.4 前即有的文档口径差异（`falling` 数量、hint 文案、天气分布、竖屏 `#rotate` 策略），本轮未改动这些测试。
 - **实拍**：`tests/evidence/gp_start.png`（开始面板新文案）、`gp_pickups.png`（金冠星 + 护盾星近景）、`gp_shield_aura.png`（2 层护盾光环 + 环绕星）、`gp_cleared.png`（过关结算新分项）、`gp_mobile.png`（手机 844×390 布局与冲刺键）。
+
+## 20. 整体玩法类型升级：6 种玩法机制轮换 + 复合挑战（2026-12-27）
+用户明确澄清 v1.5「不是要改星星类型和冲刺，而是改变整体玩法，不要老是跳一跳吃星星闯关，多加点玩法类型」。本轮由关卡设计师与数值平衡师分别出设计单/数值单，主理人综合定稿后落地。
+
+- **设计判据**：各模式在胜负条件、玩家目标、核心操作、失败原因四项中至少三项不同；零新增手机按钮（仍为左/右/冲刺/跳 4 键），零重画 46 关地图，全部复用既有 `platforms/spikes/stars/monsters/beasts/falling/exit/augmentLevels` 机关与 3D 渲染资产。
+- **字段结构**：顶层 `level.mode` + `level.modeParams`（正式字段名，不做别名）；`CONFIG.modes` 集中 6 模式参数；`MODES` 元数据提供徽章/颜色/目标；所有运行时状态（星蚀前沿、符文点亮、坚守倒计时、兽潮实例）放 `createLevelState` 的 `state` 浅拷贝，不写回 `LEVELS`，避免 `three-app.js` 的 `trapStates` 缓存失效。
+- **46 关分配**（1–6 教学各 1 种，7–20 引入，21–46 混合；任意连续 3 关主模式不重复）：classic 9（1,7,9,13,19,22,24,37,43）、race 10（2,8,14,20,21,26,29,35,39,45）、escape 6（5,11,17,25,33,41）、purge 8（3,16,27,31,32,38,42,46）、puzzle 5（4,10,15,28,36）、survival 8（6,12,18,23,30,34,40,44）。复合叠加：L21(竞速+星蚀)、L30/L44(坚守+星蚀)、L35(竞速+星蚀)、L41(逃生+竞速)、L46(清剿+星蚀)。
+- **数值定稿**（以 vNet≈170–210px/s 真人可用净速为基准，物理 `CONFIG.physics` 与 0.75R 包络零改动）：
+  - `race`：`vEff(L)=170+40(L−1)/45`，`timeLimit=ceil(width/vEff)+4`（20–30s，所需均速 126–177px/s，相对满速 240 有 26–47% 余量），`warnAt=5s`，超时 `diedBy='timeout'`；关卡侧早期 `par×k` 方案（55–93s，均速仅 35–60px/s）已否决。
+  - `escape`：`tideX = spawn.x − 340 + tideSpeed·max(0, levelTime−1.0)`，分段 `tideSpeed` L1–6 140→150、L7–20 150→170、L21–46 175→205，含移动/消失/翻转机关关 ≤180（实落 148–180）；`warnGap=160`、`catchGrace=8`，护盾保命把 `tideX` 回退至 `safeX−340` 避免传送即死；被追上 `diedBy='eclipse_tide'`。
+  - `purge`：`requiredKills=ceil(0.8×killable)`（生成器兜底；L3 教学关 1 只可踩头 walker，0 落石、maxGap 54px），击杀达标触发 `ev.exitOpen` 解锁终点；保留冲刺 620×0.16 / 冷却 0.72 / 踩头弹起 −440。
+  - `puzzle`：3–5 枚星核符文共 18 枚，`runePickupTolerance=36`，拾取 latched 永久保持、+100 分/枚，全亮解锁终点；`tools/apply_modes.mjs` 按 CORE 运行时平台布置（不嵌平台、不贴尖刺、避开金冠/护盾与边缘），失败兜底仍满足上述约束。
+  - `survival`：`holdTime=18+14(L−6)/40`（18–31s），`arenaW=480` 且区内 ≥2 块 ≥90px 非消失平台；进入光环即启动，每 6s 一波，刷怪间隔 `1.8−0.9(wave−1)/5`、同屏上限 6、距玩家 ≥180px、0.55s `armDelay` 预警期不判碰撞；倒计时归零直接 `ev.cleared`。关卡侧早期 8–18s / `waveSec=10` 方案已否决（波次不足 3 轮）。
+  - **计分**：`levelScore = 星100×n + 金冠300×g + 踩头/击杀 + 连击加成 + 符文分 + round(200×modeClearWeight) + 时间奖励`；权重 classic/puzzle 1、race/escape 1.2、survival 1.15、purge 1.3；其余连击/护盾/金冠/冲刺逻辑不变。
+- **HUD / 视觉**：开始面板新增 `#modePick` 6 个模式快捷入口（点选直达该模式首关）；`#modeChip` 徽章显示模式简称与主题色；`#hudR` 主指标按模式切换（用时/倒计时/领先px/剩余怪/符文/坚守s）；`#progTxt` 显示目标与「未解锁」；`#pRune` 显示符文进度；失败面板新增 `timeout:'时间耗尽'`、`tide:'被星蚀潮吞没'`；过关标题带模式名。非 `playing` 屏幕隐藏虚拟按键，避免手机端面板与按钮重叠。
+- **2D / 3D 对接**：`three-app.js` 新增 `A._modeFX`（星蚀潮加色能量墙、终点能量锁、坚守光环边界）与 `put('star', {paint:0x7c4dff/0xd8c4ff})` 符文（点亮后转为青绿）；`index.html` 新增 `drawModeFX(t)` 作为 2D 兜底；均不改变静态草地缓存与画质档位。
+- **验证**（全部实跑，0 页面异常）：
+  - `tests/modes_core_check.mjs` 9/9 PASS：46 关分布/参数/唯一 hint/无连续 3 关同模式、竞速超时、星蚀推进与护盾回退、清剿锁门与击杀解锁、符文逐枚点亮、坚守光环刷怪与通关、L21 复合、L1 经典不变、LEVELS 不可污染。
+  - `tests/modes_browser_check.mjs` 21/21 PASS（无头 Edge + CDP）：6 模式入口与点选直达、竞速倒计时、星蚀潮 3D 墙与领先距离、清剿锁门/解锁/过关权重、符文逐枚点亮与解锁、坚守光环/刷怪/直接通关、L21 复合、手机 844×390 徽章/进度/入口不重叠。实拍 `tests/evidence/md_start.png`、`md_escape_close.png`、`md_puzzle.png`、`md_purge_cleared.png`、`md_survival.png`、`md_mobile.png`。
+  - 既有回归：`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18、`double_jump` 0 失败、`quality_mobile_check` ALL PASS、`three_anim_regression` ALL PASS（首次并行跑时出现 1 次软件渲染时序抖动 B1/C1，单独重跑全通过）、`three_bg_regression` ALL PASS、`char_switch_regression` ALL PASS、`levels46_acceptance` glErr:0/46 关 HUD 正确、`polish_acceptance` 0/7。
+- **已知限制**：`playthrough46.mjs` 的「一路向右」DFS 对清剿/解谜/坚守模式按设计会失败，且其在机关/重排地形上本就有 23/46 历史 `no_path_found`（v1.4 备份可复现）；本轮用模式感知的 CORE + 浏览器测试代替。`selfcheck/sh15_acceptance/mobile_acceptance` 的失败项同 v1.4 前的历史口径差异，未改动这些测试。真人手感与手机 GPU 帧率仍需实机确认。
