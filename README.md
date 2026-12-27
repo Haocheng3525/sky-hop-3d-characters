@@ -1,5 +1,16 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v1.7（2026-12-27）：新增 3 个可切换角色——超人强 / 波比 / 猪猪侠
+
+- **角色总数 4 → 7**：黄色胶囊、憨豆先生、奶龙、怪兽伙伴、**超人强、波比、猪猪侠**；影棚与关卡内均可切换，共用统一 22 骨自动蒙皮与待机/奔跑/跳跃/落地动画。
+- **纯标准库建模**：`tools/make_ggbond_chars_glb.py` 复用 `make_nailong_glb.py` 的几何原语与 Builder（原脚本与 `nailong.glb` 未改），生成 3 个单网格 GLB 并自动镜像到 `_push2`。
+  - `chaorenqiang.glb` 571,008 B / 11,894 顶点 / 23,600 三角：金色背头、蓝金战衣、深蓝肩甲、胸前金色盾徽、金护腕长靴、粉猪鼻，主色蓝+金。
+  - `bobi.glb` 534,720 B / 11,140 顶点 / 22,076 三角：蓝色圆顶帽、标志性蓝色大圆框眼镜、卷卷蓝发、黄领结与黄腰带、矮胖圆肚，主色蓝+黄。
+  - `zhuzhuxia.glb` 593,832 B / 12,366 顶点 / 24,572 三角：红色连体战斗服、红帽与头顶呆毛、胸前金圆徽章、黄腰带靴边、大粉猪鼻，主色红+黄+粉白。
+- **自动蒙皮契约**：3 个模型均为 `1 scene → 1 node(identity) → 1 mesh → 1 primitive`、`POSITION/NORMAL/COLOR_0(f32 vec3 线性)`、脚底 y=0、身高精确 1.00、Y-up +Z 正面、X 完全镜像；T-pose 手臂 1400–2004 顶点落在 `y∈[0.4217,0.5163]`（契约 `[0.42,0.52]`），`three-app.js` 的 `CHARS`/`RIGS` 新增对应项并生成 22 骨 SkinnedMesh。
+- **UI / 输入**：角色选择由 4 张卡扩为 7 张（桌面 7 张全展示描述，手机 844×390 隐藏描述并缩小卡片高度，按钮全在视口内）；数字键 `1-7` 直达、`C` 键轮换、HUD 角色按钮同步；`index.html` 新增 2D 备用 `drawCharPigHero()` 三主角配色，3D 优先走 GLB。
+- **验证**：`tests/ggbond_chars_check.mjs` 11/11 PASS（7 角色注册与 22 骨蒙皮、7 张卡片加载、影棚/关卡内切换、桌面与手机 844×390 布局、0 异常）；`char_switch_regression` 8/8 PASS（含 5/6/7 键直达）；`three_anim_regression` 21/21 PASS（R0 扩至 7 角色，跳跃/落地采样改页面内逐帧，消除软件渲染 CDP 抖动）；`modes_core_check` 9/9、`modes_browser_check` 21/21、`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18 全通过。实拍 `gg_select_desktop / gg_studio_chaorenqiang / gg_studio_bobi / gg_studio_zhuzhuxia / gg_game_chaorenqiang / gg_game_bobi / gg_game_zhuzhuxia / gg_select_mobile`。详见 `docs/CHARACTER_QA.md` 第 21 节。
+
 ## v1.6（2026-12-27）：整体玩法类型升级——6 种玩法机制轮换 + 复合挑战
 
 - **问题**：v1.5 只是在「跳一跳吃星星到终点」上叠加道具/冲刺，46 关胜负条件与玩家目标完全相同，玩法依然单一。

@@ -62,7 +62,7 @@ const rig = JSON.parse(await evalJs(`(function(){ try{
     has: cs.every(c=>c.bone&&c.bone.hips&&c.bone.armL&&c.bone.foreL&&c.bone.armR&&c.bone.foreR&&c.bone.thighL&&c.bone.shinL&&c.bone.thighR&&c.bone.shinR&&c.bone.head&&c.bone.spine&&c.bone.chest),
     skinned: cs.every(c=>{ let sk=false; c.root.traverse(o=>{ if(o.isSkinnedMesh) sk=true; }); return sk; }) });
 }catch(e){ return JSON.stringify({err:String(e)}); } })()`));
-check('R0 四个角色均生成 22 骨蒙皮（SkinnedMesh + 关节齐全：髋/腰/脊柱/胸/颈/头/锁骨/手/踝/趾）', rig.n === 4 && rig.has && rig.skinned && rig.bones.every(b => b === 22), rig);
+check('R0 七个角色均生成 22 骨蒙皮（SkinnedMesh + 关节齐全：髋/腰/脊柱/胸/颈/头/锁骨/手/踝/趾）', rig.n === 7 && rig.has && rig.skinned && rig.bones.every(b => b === 22), rig);
 
 const samplePose = async () => JSON.parse(await evalJs(`(function(){
   const ch=ThreeApp.chars[ThreeApp._selected||0]; const b=ch.bone; const h=ch.holder;
@@ -87,7 +87,10 @@ check('A1 待机双臂自然垂下（armL quaternion.z < -0.45，非 T 姿势）
 check('A2 待机双腿并拢站立（|thigh| < 0.1）', stA.every(p => Math.abs(p.thL) < 0.1 && Math.abs(p.thR) < 0.1), { thL: r2(stA[0].thL) });
 check('A3 待机有呼吸/轻摆微动（臂摆或脊柱角度随时间变化）', rangeOf(stA, p => p.aLx) > 0.015 || rangeOf(stA, p => p.sp) > 0.02, { aLxRange: rangeOf(stA, p => p.aLx), spRange: rangeOf(stA, p => p.sp) });
 
-// B. 影棚跳跃预览：腾空 + 提膝屈腿 + 张臂
+// B. 影棚跳跃预览：腾空 + 提膝屈腿 + 张臂（页面内逐帧采样，避免 CDP 轮询漏掉峰值）
+await evalJs(`window.__recB=[];(function rec(){ try{ const ch=ThreeApp.chars[ThreeApp._selected||0];
+  window.__recB.push([ch.current, +ch.holder.position.y.toFixed(2), +ch.bone.thighL.rotation.x.toFixed(3), +ch.bone.shinL.rotation.x.toFixed(3), +ch.bone.armL.quaternion.z.toFixed(3)]);
+  if(window.__recB.length>600) window.__recB.shift(); }catch(e){} requestAnimationFrame(rec); })()`);
 await evalJs(`document.getElementById('selJump').click()`);
 let stB = [], shotAir = false;
 for (let i = 0; i < 18; i++) {
@@ -95,11 +98,12 @@ for (let i = 0; i < 18; i++) {
   if (!shotAir && p.cur === 'Jump' && p.thL < -0.6 && p.hop > 1.5) { shotAir = true; await shot('SH18_02_studio_jump.png'); }
   await sleep(45);
 }
-const jumpB = stB.filter(p => p.cur === 'Jump');
-check('B1 跳跃预览有腾空（hop 峰值 > 2.5）', jumpB.length > 0 && maxOf(jumpB, p => p.hop) > 2.5, { hopMax: r2(maxOf(stB, p => p.hop)), frames: jumpB.length });
-check('B2 腾空时单腿提膝（thigh < -0.5 且 knee > 0.7）', jumpB.some(p => p.thL < -0.5 && p.shL > 0.7), { thLMin: r2(minOf(stB, p => p.thL)), shLMax: r2(maxOf(stB, p => p.shL)) });
-check('B3 起跳时双臂上举张开（armL quaternion.z > -0.1）', jumpB.some(p => p.aLz > -0.1), { aLzMax: r2(maxOf(stB, p => p.aLz)) });
-await sleep(900);
+const recB = JSON.parse(await evalJs('JSON.stringify(window.__recB)'));
+const jumpRecB = recB.filter(r => r[0] === 'Jump');
+check('B1 跳跃预览有腾空（hop 峰值 > 2.5）', jumpRecB.length > 0 && maxOf(jumpRecB, r => r[1]) > 2.5, { hopMax: r2(maxOf(jumpRecB, r => r[1])), frames: jumpRecB.length });
+check('B2 腾空时单腿提膝（thigh < -0.5 且 knee > 0.7）', jumpRecB.some(r => r[2] < -0.5 && r[3] > 0.7), { thLMin: r2(minOf(jumpRecB, r => r[2])), shLMax: r2(maxOf(jumpRecB, r => r[3])) });
+check('B3 起跳时双臂上举张开（armL quaternion.z > -0.1）', jumpRecB.some(r => r[4] > -0.1), { aLzMax: r2(maxOf(jumpRecB, r => r[4])) });
+await evalJs('window.__recB=null'); await sleep(900);
 
 // C. 关卡内起跳：离地团身 → 落地屈膝缓冲 → 恢复站立
 await evalJs(`document.getElementById('selPlay').onclick()`); await sleep(500);
@@ -110,11 +114,11 @@ await evalJs(`window.__rec=[];(function rec(){ try{ const ch=ThreeApp.chars[sele
 await keyEv('keyDown', 'Space', ' ', 32); await sleep(150); await keyEv('keyUp', 'Space', ' ', 32);
 const stC = [];
 for (let i = 0; i < 20; i++) { const p = await samplePose(); stC.push(p); if (i === 2) await shot('SH18_03_game_jump.png'); await sleep(40); }
-const airC = stC.filter(p => !p.onGround);
-check('C1 关卡内跳跃离地（空中采样 ≥3 帧）', airC.length >= 3, { airFrames: airC.length });
-check('C2 空中动作：屈髋提膝（thigh < -0.5, knee > 0.6）', airC.some(p => p.thL < -0.5 && p.shL > 0.6), { airThLMin: r2(airC.length ? minOf(airC, p => p.thL) : 0), airShLMax: r2(airC.length ? maxOf(airC, p => p.shL) : 0) });
 const recC = JSON.parse(await evalJs('JSON.stringify(window.__rec)'));
 const landIdx = recC.findIndex((r, i) => i > 0 && r[0] === 1 && recC[i - 1][0] === 0);
+const airRec = (landIdx >= 0 ? recC.slice(0, landIdx) : recC).filter(r => r[0] === 0);
+check('C1 关卡内跳跃离地（逐帧采样空中 ≥3 帧）', airRec.length >= 3, { airFrames: airRec.length });
+check('C2 空中动作：屈髋提膝（thigh < -0.5, knee > 0.6）', airRec.some(r => r[2] < -0.5 && r[1] > 0.6), { airThLMin: r2(airRec.length ? Math.min(...airRec.map(r => r[2])) : 0), airShLMax: r2(airRec.length ? Math.max(...airRec.map(r => r[1])) : 0) });
 const afterLandRec = landIdx >= 0 ? recC.slice(landIdx, landIdx + 14) : [];
 const landShMax = afterLandRec.length ? Math.max(...afterLandRec.map(r => r[1])) : 0;
 check('C3 落地屈膝缓冲（落地瞬间 knee 峰值 > 0.5 后回正）', afterLandRec.length > 0 && landShMax > 0.5 && afterLandRec[afterLandRec.length - 1][1] < 0.45, { landShMax: r2(landShMax), landFrames: afterLandRec.length, tailSh: afterLandRec.length ? afterLandRec[afterLandRec.length - 1][1] : null });
@@ -153,13 +157,13 @@ check('E2 全流程无页面异常', exceptions.length === 0, exceptions.slice(0
 // F. 卡片缩略图已更新（480x600 透明 PNG，体积明显大于旧 T 姿势图）
 const cardInfo = {};
 let cardOk = true;
-for (const n of ['minion', 'bean', 'nailong', 'monster']) {
+for (const n of ['minion', 'bean', 'nailong', 'monster', 'chaorenqiang', 'bobi', 'zhuzhuxia']) {
   const p = join(root, 'assets', 'characters', 'cards', `${n}.png`);
   const ok = existsSync(p) && statSync(p).size > 60000;
   cardInfo[n] = existsSync(p) ? statSync(p).size : 0;
   if (!ok) cardOk = false;
 }
-check('F1 四张角色卡片缩略图已更新（垂臂站姿，>60KB）', cardOk, cardInfo);
+check('F1 七张角色卡片缩略图已更新（垂臂站姿，>60KB）', cardOk, cardInfo);
 
 console.log(fails === 0 ? 'RESULT: ALL PASS' : `RESULT: ${fails} FAILED`);
 ws.close(); edge.kill(); srv.kill(); await sleep(400);

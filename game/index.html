@@ -192,15 +192,15 @@
       inset 0 0 16px rgba(255,211,78,.34),
       0 2px 6px rgba(8,6,26,.48),
       0 0 22px rgba(255,211,78,.32)}
-  /* 角色选择：顶部 3D 影棚展示当前角色，底部 4 张预览卡片点击切换 */
+  /* 角色选择：顶部 3D 影棚展示当前角色，底部预览卡片点击切换 */
   #selectUI{position:absolute;inset:0;display:none;flex-direction:column;justify-content:flex-end;pointer-events:auto;
     background:linear-gradient(180deg,rgba(9,9,20,.66) 0%,rgba(12,11,26,.02) 18%,rgba(12,11,26,.02) 68%,rgba(9,9,20,.94) 100%)}
   #selTitle{position:absolute;left:0;right:0;top:1.2%;text-align:center;color:var(--main);font-size:19px;letter-spacing:2px;
     text-shadow:0 2px 8px rgba(0,0,0,.8);pointer-events:none}
   #selStageHint{position:absolute;left:0;right:0;top:6.4%;text-align:center;color:#d8c2a6;font-size:12px;
     text-shadow:0 1px 5px #000;pointer-events:none}
-  #selCols{display:flex;justify-content:center;align-items:stretch;gap:1.4%;height:29%;flex:none;padding:0 2%}
-  .selCard{flex:0 1 184px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+  #selCols{display:flex;justify-content:center;align-items:stretch;gap:1.1%;height:29%;flex:none;padding:0 1.6%}
+  .selCard{flex:0 1 150px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
     border:1.5px solid rgba(185,166,232,.34);border-radius:12px;
     background:linear-gradient(180deg,rgba(246,230,255,.10),rgba(20,17,38,.88));
     padding:3px 5px 5px;cursor:pointer;transition:transform .14s,border-color .14s,box-shadow .14s;overflow:hidden}
@@ -245,6 +245,8 @@
     .vbtn svg{width:52%;height:52%}
     #btnJump{border-radius:22px}
     #selTitle{font-size:14px;padding:1% 0 .4%}
+    .selCard img{height:62%}
+    .selDesc{display:none}
     .selName{font-size:11px;margin-bottom:3px}
     .selPick{padding:3px 8px;font-size:10px}
     #selFoot .btn{width:120px;padding:6px 0;font-size:13px}
@@ -272,7 +274,7 @@
     <div id="prog"><div id="progFill"></div></div><div id="progTxt">进度 0%</div><div id="modeChip">闯关</div>
     <div id="hint"></div>
     <div id="muteBtn">音</div>
-    <div id="charBtn" title="切换角色（C 键或数字键 1-4）"><img id="charIco" src="assets/characters/cards/minion.png" alt=""><span id="charNm">黄色胶囊</span></div>
+    <div id="charBtn" title="切换角色（C 键或数字键 1-7）"><img id="charIco" src="assets/characters/cards/minion.png" alt=""><span id="charNm">黄色胶囊</span></div>
     <div id="loading"><div class="ldBox"><div class="ldSpin"></div>
       <div class="ldTxt">正在载入超清角色与场景…</div>
       <div class="ldSub">高清 PBR 角色 / 草地地形 / 夜空云霞加载完成后自动进入关卡<br>首次加载约 70MB，之后由浏览器缓存秒开</div>
@@ -292,6 +294,9 @@
         <div class="selCard" data-char="1"><img src="assets/characters/cards/bean.png" alt="憨豆先生"><div class="selName">憨豆先生</div><div class="selDesc">动画原型 · 西装红领带</div><button class="selPick">选用</button></div>
         <div class="selCard" data-char="2"><img src="assets/characters/cards/nailong.png" alt="奶龙"><div class="selName">奶龙</div><div class="selDesc">奶黄圆润 · 橘色小角 · 奶萌表情</div><button class="selPick">选用</button></div>
         <div class="selCard" data-char="3"><img src="assets/characters/cards/monster.png" alt="怪兽伙伴"><div class="selName">怪兽伙伴</div><div class="selDesc">圆润有机 · 生物表皮 · 柔和眼睛</div><button class="selPick">选用</button></div>
+        <div class="selCard" data-char="4"><img src="assets/characters/cards/chaorenqiang.png" alt="超人强"><div class="selName">超人强</div><div class="selDesc">金色背头 · 蓝金战衣 · 盾牌徽章</div><button class="selPick">选用</button></div>
+        <div class="selCard" data-char="5"><img src="assets/characters/cards/bobi.png" alt="波比"><div class="selName">波比</div><div class="selDesc">蓝框眼镜 · 黄领结 · 卷卷蓝发</div><button class="selPick">选用</button></div>
+        <div class="selCard" data-char="6"><img src="assets/characters/cards/zhuzhuxia.png" alt="猪猪侠"><div class="selName">猪猪侠</div><div class="selDesc">红色战衣 · 呆毛 · 黄色徽章</div><button class="selPick">选用</button></div>
       </div>
       <div id="selFoot">
         <button class="btn sec" id="selBack">返回</button>
@@ -2849,10 +2854,12 @@ function drawCrate(){
   }
 }
 // SH-15 精细动漫风人物：分层发片/大眼/腮红/围巾飘带/分段四肢/赛璐璐着色（toon=1）
-// ---------- 统一角色选择系统：4 个角色共用骨架比例 / 站姿 / 动画 / 光照 ----------
-const CHAR_NAMES=['黄色胶囊','憨豆先生','奶龙','怪兽伙伴'];
+// ---------- 统一角色选择系统：7 个角色共用骨架比例 / 站姿 / 动画 / 光照 ----------
+const CHAR_NAMES=['黄色胶囊','憨豆先生','奶龙','怪兽伙伴','超人强','波比','猪猪侠'];
 const CHAR_CARDS=['assets/characters/cards/minion.png','assets/characters/cards/bean.png',
-                  'assets/characters/cards/nailong.png','assets/characters/cards/monster.png'];
+                  'assets/characters/cards/nailong.png','assets/characters/cards/monster.png',
+                  'assets/characters/cards/chaorenqiang.png','assets/characters/cards/bobi.png',
+                  'assets/characters/cards/zhuzhuxia.png'];
 let selectedChar=0;
 try{ const sv=localStorage.getItem('skyhop_char'); if(sv!==null&&+sv>=0&&+sv<CHAR_NAMES.length)selectedChar=+sv; }catch(_){}
 function syncCharHud(){
@@ -2927,7 +2934,38 @@ function drawPlayer(t){
   if(selectedChar===0)drawCharMinion(t);
   else if(selectedChar===1)drawCharBean(t);
   else if(selectedChar===2)drawCharRunner(t);
+  else if(selectedChar===4)drawCharPigHero(t,{suit:'#1E56C8',trim:'#FFC93C',skin:'#FFD8E4',snout:'#F48FB1',hair:'#F5C542'});
+  else if(selectedChar===5)drawCharPigHero(t,{suit:'#2A7BD6',trim:'#FFD84D',skin:'#FFDCE8',snout:'#F48FB1',hair:'#3E9BE8'});
+  else if(selectedChar===6)drawCharPigHero(t,{suit:'#E63037',trim:'#FFD23C',skin:'#FFE0E8',snout:'#F59AB5',hair:'#E63037'});
   else drawCharBuddy(t);
+}
+// 2D 备用：超人强 / 波比 / 猪猪侠（猪猪侠三主角配色，3D 优先走 GLB）
+function drawCharPigHero(t,th){
+  const {part,breath,stride,armSwing,jump}=avatarRig(t);
+  const lift=jump?2.2:0;
+  for(const side of [-1,1]){
+    const lx=side*3.6+stride*.35*side;
+    part(meshes.limb,lx,5.4+lift,0,5.4,7.2,5.4,th.suit,0,1,0,PBR.denim);
+    part(meshes.sculpt,lx+1.0,1.6+lift,0,6.6,3.2,7.2,th.trim,0,1,0,PBR.denim);
+  }
+  part(meshes.organic,0,15.6+breath,0,13.4,19.0,12.6,th.suit,0,1,0,PBR.denim);
+  part(meshes.cloth,0,11.4+breath,0,14.0,3.0,13.2,th.trim,0,1,0,PBR.denim);
+  part(meshes.sphereHi,7.0,17.4+breath,0,1.2,3.4,3.4,th.trim,0,1,0,PBR.glass);
+  for(const side of [-1,1]){
+    const a=jump?side*-.9:side*armSwing;
+    part(meshes.limb,.4,15.4+breath,side*7.4,3.8,7.4,3.8,th.suit,a,1,0,PBR.denim);
+    part(meshes.sphereHi,.8,11.6+breath,side*7.4,3.4,3.0,3.4,th.trim,0,1,0,PBR.denim);
+  }
+  part(meshes.organic,0,25.6+breath,0,11.8,11.6,11.2,th.skin,0,1,0,PBR.skin);
+  for(const side of [-1,1]){
+    part(meshes.sphereHi,5.8,27.0+breath,side*3.2,1.2,3.8,3.8,C.sclera,0,1,0,PBR.glass);
+    part(meshes.sphereHi,6.5,26.9+breath,side*3.2,.7,2.0,2.0,C.iris,0,1,0,PBR.glass);
+    part(meshes.sphereHi,6.8,27.8+breath,side*3.2-.5,.3,.6,.6,C.cloudLight,0,.8,.5,PBR.glass);
+  }
+  part(meshes.sculpt,6.9,22.8+breath,0,1.8,2.8,4.6,th.snout,0,1,0,PBR.skin);
+  for(const side of [-1,1])
+    part(meshes.sphereHi,7.6,22.9+breath,side*1.1,.6,.8,1.0,C.outline,0,1,0,PBR.skin);
+  part(meshes.sculpt,1.0,31.2+breath,0,3.2,2.6,4.0,th.hair,0,1,0,PBR.skin);
 }
 function drawCharMinion(t){
   const {part,breath,stride,armSwing,jump,pstate,runPh}=avatarRig(t);
@@ -3723,7 +3761,7 @@ function updateUI(){
     ptitle.textContent='拾星跃迁';
     psub.textContent='6 种玩法机制 · 46 关轮换 · 星刃冲刺 / 护盾保命 / 连击倍率';
     pdata.innerHTML=      '← → / A D 移动，空格 / W / ↑ 跳跃（二段跳、贴梯攀爬）；Shift / K 星刃冲刺（可撞碎怪兽，手机点右下双箭头）<br>'+
-      '金冠星 +300 · 蓝星之护盾最多 2 层保命 · 2.8 秒内连击最高 ×5 · C / 数字键 1-4 换角色　P 暂停　R 重开';
+      '金冠星 +300 · 蓝星之护盾最多 2 层保命 · 2.8 秒内连击最高 ×5 · C / 数字键 1-7 换角色　P 暂停　R 重开';
     modePick.style.display='flex';
     setBtn(btnP,'从第 1 关开始',enterGameWhenReady);
     setBtn(btnS,'角色选择 · '+CHAR_NAMES[selectedChar],openCharSelect);
@@ -3784,7 +3822,7 @@ window.addEventListener('keydown',e=>{
     else if(screen==='paused')resumeGame();}
   else if(e.code==='KeyM'){setMuted(!muted);}
   else if(e.code==='KeyC'&&(screen==='playing'||screen==='paused')){e.preventDefault();cycleChar(1);}
-  else if(/^Digit[1-4]$/.test(e.code)&&(screen==='playing'||screen==='paused')){
+  else if(/^Digit[1-7]$/.test(e.code)&&(screen==='playing'||screen==='paused')){
     e.preventDefault();setSelectedChar(+e.code.slice(5)-1);
     const cb=EL('charBtn'); if(cb){cb.classList.add('flash');setTimeout(()=>cb.classList.remove('flash'),260);}
   }

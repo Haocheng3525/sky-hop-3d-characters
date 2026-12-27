@@ -244,3 +244,23 @@
   - `tests/modes_browser_check.mjs` 21/21 PASS（无头 Edge + CDP）：6 模式入口与点选直达、竞速倒计时、星蚀潮 3D 墙与领先距离、清剿锁门/解锁/过关权重、符文逐枚点亮与解锁、坚守光环/刷怪/直接通关、L21 复合、手机 844×390 徽章/进度/入口不重叠。实拍 `tests/evidence/md_start.png`、`md_escape_close.png`、`md_puzzle.png`、`md_purge_cleared.png`、`md_survival.png`、`md_mobile.png`。
   - 既有回归：`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18、`double_jump` 0 失败、`quality_mobile_check` ALL PASS、`three_anim_regression` ALL PASS（首次并行跑时出现 1 次软件渲染时序抖动 B1/C1，单独重跑全通过）、`three_bg_regression` ALL PASS、`char_switch_regression` ALL PASS、`levels46_acceptance` glErr:0/46 关 HUD 正确、`polish_acceptance` 0/7。
 - **已知限制**：`playthrough46.mjs` 的「一路向右」DFS 对清剿/解谜/坚守模式按设计会失败，且其在机关/重排地形上本就有 23/46 历史 `no_path_found`（v1.4 备份可复现）；本轮用模式感知的 CORE + 浏览器测试代替。`selfcheck/sh15_acceptance/mobile_acceptance` 的失败项同 v1.4 前的历史口径差异，未改动这些测试。真人手感与手机 GPU 帧率仍需实机确认。
+
+## 21. 新增 3 个角色：超人强 / 波比 / 猪猪侠（2026-12-27）
+用户请求「再多加三个人物，超人强，波比和猪猪侠」。在保留前 4 个角色与 v1.5/v1.6 全部玩法的前提下扩展为 7 角色。
+
+- **建模脚本**：`tools/make_ggbond_chars_glb.py`（32,828 B，纯 Python 标准库），`import` 本地 `make_nailong_glb.py` 复用几何原语与 Builder；原奶龙脚本与 `nailong.glb` 字节未改。命令 `python make_ggbond_chars_glb.py` 构建 3 个 GLB → 回读二进制自检 → 自动复制到 `_push2/game/assets/characters/` 与 `_push2/tools/`；支持 `--verify-only` / `--out-dir` / `--no-mirror`。
+- **GLB 契约核验**（逐文件回读二进制 + 独立 Node 复核）：3 个文件均为 `1 scene → 1 node "NailongRoot"(无 TRS) → 1 mesh "GGBondMesh" → 1 primitive`，`POSITION/NORMAL/COLOR_0` 全 `f32 vec3`（COLOR_0 线性 RGB），PBR baseColorFactor `[1,1,1,1]`、metallic 0、roughness 0.55、无贴图；chunk 4 字节对齐、索引不越界、无退化三角、法线单位长、左右顶点集合完全镜像（0 不对称点）。
+  - `chaorenqiang.glb`：571,008 B，11,894 顶点 / 23,600 三角，bbox `(-0.4759,0,-0.285)…(0.4759,1,0.240)`，手臂 2,004 顶点 `y∈[0.4217,0.5143]`；主色 #FFC832 金 23.1% / #2272E0 蓝 21.8% / #16479E 深蓝 14.2% / #FFFFFF 9.9% / #FFE0C6 8.5% / #FF9EB5 粉鼻 5.1%。造型：金色背头、宽肩深蓝肩甲、金色盾牌胸徽（白心金点）、白围巾+深蓝短披风、金护腕长靴、下压坚定眉。
+  - `bobi.glb`：534,720 B，11,140 顶点 / 22,076 三角，bbox `(-0.4561,0,-0.260)…(0.4561,1,0.273)`，手臂 1,400 顶点 `y∈[0.4235,0.5163]`；主色 #154CA8 深蓝 24.8% / #2A7DE1 蓝 22.6% / #FFD42E 黄 14.1% / #8FCCFF 浅蓝镜片肚皮 7.2% / #FF9EB5 粉鼻 5.4%。造型：蓝色圆顶帽+黄顶珠、深蓝卷发、大圆框蓝眼镜（torus 镜框 + 浅蓝镜片 + 鼻梁镜腿）、黄色领结与腰带、矮胖圆肚短腿。
+  - `zhuzhuxia.glb`：593,832 B，12,366 顶点 / 24,572 三角，bbox `(-0.4426,0,-0.225)…(0.4426,1,0.288)`，手臂 1,800 顶点 `y∈[0.4233,0.5157]`；主色 #E8352E 红 37.1% / #FFE3D2 粉白 16.1% / #FFD22E 黄 13.1% / #FF9DB4 粉鼻 7.3%。造型：红色小帽+金徽章+头顶上翘呆毛（YZ 平面保对称）、大圆眼双高光、大粉猪鼻双竖椭圆鼻孔、红连体战斗服、胸前金圆徽章、黄腰带与靴边。
+- **接入改动**：
+  - `assets/three-app.js`：`CHARS` 增 `chaorenqiang/bobi/zhuzhuxia` 三项；`RIGS` 按实测臂展与关节比例新增三项（`shoulderY .470 / armBand .070`，`wristX` 分别 `.415/.400/.390`），`buildPuppet()` 自动分配 22 骨骼权重。
+  - `index.html`：`CHAR_NAMES` / `CHAR_CARDS` 扩至 7 项；角色选择 `.selCard` 增 3 张卡；CSS `#selCols` 卡片基准宽 184→150px、gap 1.4%→1.1%，手机媒体查询下图片高度 72%→62% 且隐藏 `.selDesc`；HUD 角色按钮与开始面板提示由 `1-4` 改为 `1-7`，键盘 `^Digit[1-7]$`；2D 备用 `drawPlayer()` 新增 `drawCharPigHero(t,th)` 三套配色。
+  - `tests/_regen_cards.mjs`：`names` 扩至 7 项，重生成 7 张 480×600 透明卡片（`chaorenqiang.png 138,325 B`、`bobi.png 143,519 B`、`zhuzhuxia.png 132,672 B`）。
+- **测试**（全部实跑，0 页面异常）：
+  - 新增 `tests/ggbond_chars_check.mjs` 11/11 PASS：7 角色注册与 22 骨 SkinnedMesh、7 张卡片路径与加载、影棚逐一切换（唯一 holder、卡片高亮、`renderStudio` 返回 true）、关卡内逐一切换、手机 844×390 七卡 `x 87..757 / w 90 / pick.bottom 335 ≤ 390` 且 `#touch` 隐藏。
+  - `tests/char_switch_regression.mjs` 更新至 7 角色 8/8 PASS（新增数字键 5/6/7 直达 超人强/波比/猪猪侠，位置与关卡不变）。
+  - `tests/three_anim_regression.mjs` 更新至 7 角色 21/21 PASS：R0 断言 `n===7`，F1 校验 7 张卡片；B 组与 C 组跳跃采样改为页面内 rAF 逐帧记录，消除软件渲染下 CDP 轮询漏帧导致的偶发 B1/C1 失败（曾出现 `hopMax 2.07`、`airFrames 2`）。
+  - 玩法与模式回归全通过：`modes_core_check` 9/9、`modes_browser_check` 21/21、`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18。
+- **实拍**：`tests/evidence/gg_select_desktop.png`、`gg_select_mobile.png`、`gg_studio_chaorenqiang.png`、`gg_studio_bobi.png`、`gg_studio_zhuzhuxia.png`、`gg_game_chaorenqiang.png`、`gg_game_bobi.png`、`gg_game_zhuzhuxia.png`。
+- **限制**：新增 3 个 GLB 合计约 1.70MB（与奶龙同量级，远小于早期 15MB 级模型），不改变静态草地缓存与画质档位；手机 GPU 实际帧率仍需真机确认。线上链接本轮未重新部署，待用户确认。
