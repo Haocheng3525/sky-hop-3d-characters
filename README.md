@@ -1,5 +1,20 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v2.2（2026-12-30）：开机影片改版——只留开场隧道，其余镜头全部重做（S1 抵达 / S2 追光点名 / S3 全息卡牌 / S4 V 形群像）
+
+用户三连反馈：先「视频做的太垃圾了…人物展示都不显示了」→「拾星跃迁四个字做的好看点用花样字体」→「保留开头那个，把其他的换掉都，重新改版做」→「字体那个画面也去掉，只留开场隧道」。最终采用方案：**保留 S0 星跃隧道与原创配乐**；**整段删除「拾星跃迁」大标题揭幕镜头**（S1 改名为「跃迁抵达」桥段）；S2/S3/S4 全部重新设计；定版保留小号烫金 logo 作收尾落款。
+
+- **本地 file:// 人物不显示（真 bug，已修）**：双击 `index.html` 时 Chromium 禁止把本地图片上传为 WebGL 纹理（`texSubImage2D` SecurityError，7 条报错），七张立绘贴图全失败。修复：`IS_FILE = location.protocol === 'file:'`；file:// 下不建 `THREE.Texture`，把角色标记为 `use2D`，由 2D 叠加层 `drawCastOverlay2D` 用 `projectGL` 把 3D 脚底/头顶投回 960×540 后按投影位置画立绘（含缩放、倾角、压暗系数）；`renderer.render` 包 try/catch，任何环境上传失败都自动降级并只告警一次。`SkyIntro.diag()` 暴露 `{gl,texBroken,isFile,chars2D,chars3D,charsOn,font}`。对比图 `tests/evidence/intro_file_cast_before_v21.png` → `intro_file_cast.png`。
+- **内嵌字体（Noto Serif SC 子集，SIL OFL 1.1，`assets/intro-fonts.js`）**：三档 —— `SkyTitle`（900，仅「拾星跃迁」4 字，1.7KB，只用于定版落款）、`SkyDisplay`（900，68 字，14.2KB：角色名/玩法名/徽章/大字号/数字/·）、`SkySerif`（600，259 字，42.7KB：字幕/动词/说明/ASCII）。新增 `tools/fetch_intro_fonts.py` 可一键重取子集（Google Fonts `css2?text=` → woff2 → data URI）；未就绪自动回退系统宋体族。烫金标题 `drawLogo`（金箔 8 段渐变 + 5 层立体厚度 + 外发光 + 2.6s 扫光 + 星芒）沿用，只在定版出现。
+- **节奏（总长 19.8s 不变，配乐谱面不变）**：S0 隧道 0–3.0 / S1 跃迁抵达 3.0–6.0 / S2 追光点名 6.0–12.0 / S3 卡牌轮播 12.0–16.8（6×0.8s）/ S4 定版 16.8–19.8。
+- **S1 跃迁抵达（原大标题镜头删除）**：3D 隧道虚拟时间减速冲出 → 星门环扩张掠过镜头 → 行星地平线自下升起 + 10 束背光；2D 叠出隧道白金闪光、向外速度残影，字幕「跃 迁 完 成」+ 大号衬线「星海就在脚下」。无标题字屏。
+- **S2 七位跃迁者 · 追光点名**：3D 弧线站位（中间靠前、两翼后退，`x=(i-3)*1.34, z=-0.17(i-3)²`）+ 光环落位/追光柱；`CAST_ORDER=[3,2,4,1,5,0,6]` 每 0.70s 一束追光，聚焦者迈向台前（x→0, z→1.18, 1.08×）、其余压暗到 0.42；底部**大号 `SkyDisplay` 角色名**（60px + 角色色辉光/下划线 + 左侧序号 + 右侧 `LEAPER / 07` + 7 格进度条），11.2s 后全员点亮（追光全开、镜头后拉）并收束为「七位跃迁者」+「每位跃迁者都有专属待机 · 奔跑 · 跳跃动作」。彻底去掉 v2.1 的 2D 胶囊名牌列队。
+- **S3 六大玩法 · 全息卡牌轮播**：删除全部 2D 卡通小人小剧场（`miniClassic/miniRace/miniEscape/miniPurge/miniPuzzle/miniSurvival` 等约 420 行）；新增 `modeCardCanvas(k)`（560×784 卡面：深空渐变+主题色泛光+全息网格星点、圆角描边/金线/四角角标、大号序号、徽章胶囊、六枚矢量主题图标 `modeIcon`（星旗/秒表/日食逃逸/尖角怪/三符文/星核护环）、92px 玩法名+暗描边、动词、6 格卡内进度条）并以其作 `THREE.CanvasTexture` 挂到 6 张 3D 卡片上围成半径 3.3 的圆环（`G3.modeRing`），每 0.8s 用 `outCubic(0.55)` 把下一张转到台前；背面隐藏、邻卡按 `cos^2.4` 淡出，卡后主题色辉光后移到 0.74 半径，底座星环 + 相机轻推；左栏保留衬线序号/徽章/玩法名/动词（`SkyDisplay`）。字体就绪后自动重画卡面纹理。WebGL 不可用或贴图降级时直接 `drawImage(modeCardCanvas(k))` 走 2D 卡牌。
+- **S4 定版 · V 形群像 + 星雨**：七人改为 V 形站在行星晨昏线上（中间 z=0.55 / 1.18×，两翼 `x=±(1.22d+0.2), z=-0.26d-0.05`，由中心向两翼依次落位）；新增 36 条斜向流星雨 `drawStarRain`（渐变拖尾 + 闪烁头部）与前景星屑；落款保留烫金 logo（142/90px）+ 标语「星海无垠 · 一跃千里」+ CTA「点击任意处 · 开始拾星」+ 无底框细字信息行（334）；隐藏圆台/追光柱，只留星环与晶体。2D 回退同步实现 V 形立绘与星雨。
+- **验证**：`tests/intro_check.mjs` **12/12 PASS**（I2 十帧亮度指纹互异且均 `mean>8, lit>0.03`；I2b 兼容「无头自动播放」分支并每次点击前重取按钮位置（按钮文案 `♪ 开启音乐/♪ 音乐/♪ 已静音` 宽度会变）；I6 手机 `glcss 693×390`；I8 独立实例打开 `file://` 断言 `charsOn=7, chars2D=7, chars3D=0, texBroken=false` + 单帧角色 `drawImage` 7 次 + 0 异常；I7 0 异常）。`_intro_shots.mjs` 新增 `intro_2d_cast`（11.6s 全员点亮）补上之前漏掉的采样点；桌面 21 张 + 手机 `m_intro_*` 已逐张目视核对。
+- **证据**：`tests/evidence/intro_{0_tunnel,1_title(抵达),2_cast,2a..2d_cast,3_classic,3_race,3_escape,3_purge,3_puzzle,3_survival,4_finale,4a/4b_finale,file_cast}.png`、`m_intro_{1_title,2b_cast,3_race,4_finale}.png`、`_run_intro_check.log`；旧版 v2.1 代码存档 `tools/legacy/intro_v21.bak.js`。
+- **限制/说明**：定版仍带小号烫金「拾星跃迁」落款（如需一并去掉可再改）；内嵌字体只覆盖当前文案用字，改文案请重跑 `tools/fetch_intro_fonts.py`；配乐未真人试听；8 号无头软渲染耗时仅作前后对比；线上链接未重新部署。
+
 ## v2.0（2026-12-30）：开机影片升级——放慢到约 20s + 原创配乐 + 3D/2D 混合舞台
 
 用户反馈「视频太快了不要那么快」「给视频加一个好听的音乐」「做高级一点，可以选择 3D 类型也可以 2D 也可以结合一下」。

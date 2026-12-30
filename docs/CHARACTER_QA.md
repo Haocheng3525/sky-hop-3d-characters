@@ -326,3 +326,17 @@
 - **验证**：`tests/intro_check.mjs` 10/10 PASS（I1 覆盖层/播放；I2 十帧 3D+2D 合成亮度指纹互异；I2b 音乐按钮解锁、音符排入 `notes>0`、不跳过、静音/恢复；I3 点击跳过；I3b 后台补齐 7 角色；I4 自然播完 `dReveal≈23–24s, loadedAtReveal=1`；I5a `?intro=0` `tReady≈4.4s, n=1`；I5b 最长单任务 `2045ms`（阈值放宽至 5.2s：无头软渲染下主线程还会被软件 WebGL 帧阻塞，实测同机波动 2.0–4.8s）；I6 手机 844×390 画布铺满、跳过/音乐按钮在视口内、`glcss 844×390`；I7 0 异常）。回归复跑：`char_switch_regression` 8/8、`three_bg_regression` ALL PASS、`quality_mobile_check` ALL PASS。
 - **证据**：`tests/evidence/intro_{0_tunnel,1_title,2_cast,2b_cast,3_classic,3_race,3_escape,3_purge,3_puzzle,3_survival,4_finale}.png`、`m_intro_{title,cast,finale}.png`（已目视核对：3D 浮空岛/星环/七角色站位/名牌跟投影/定版信息胶囊均正常）。
 - **限制**：音乐听感未经真人试听（自动化只验证音频上下文运行、音符调度量与不报错），仅按乐理/和声/配器设计；无头软渲染下影片单帧可能被拉长（`dt` 上限 0.2s），真机 GPU 帧率与 iOS 静音键/自动播放策略待真机确认；线上链接未重新部署。
+
+## 25. 开机影片改版：只留开场隧道，其余镜头全部重做（v2.2，2026-12-30）
+用户反馈链路：「做的太垃圾了，重新改版」→「保留开头那个」→「字体那个画面也去掉，只留开场隧道」。最终：保留 S0 星跃隧道与原创配乐，删除「拾星跃迁」大标题揭幕镜头，S1/S2/S3/S4 重做。
+
+- **代码**：`assets/intro.js`（v2.2，约 2604 行；v2.1 存档 `tools/legacy/intro_v21.bak.js`）；`assets/intro-fonts.js`（三档 Noto Serif SC 子集：title 4 字 / display 68 字 / text 259 字，共 78.7KB）；`assets/fonts/noto-serif-sc-{900-title,900-display,600-text}.woff2`；`tools/fetch_intro_fonts.py`（重新取子集）。`index.html` 加载顺序：three.min.js → intro-fonts.js → intro.js（未变）。
+- **时间轴**：`T={0,3.0,6.0,12.0,modeLen:0.8,16.8,19.8}` 未变，配乐谱面未变。各段时间轴：
+  - S1 抵达 3.0–6.0：隧道虚拟时间 `wt=3+1.55(1-(1-u)²)` 减速 2.1s → 星门环 0.95s 扩张 → 行星 `y:444→318`（0.42–2.32s）→ 字幕「跃迁完成」0.95s 起、「星海就在脚下」1.2s 起；终点前 0.32s 压黑。
+  - S2 追光点名 6.0–12.0：`CAST_ORDER=[3,2,4,1,5,0,6]`，`CAST_F0=0.32, CAST_FD=0.70`；追光权重 `outCubic(fw/0.22) × (1-inOutCubic((fw-0.7)/0.24))`；全员阶段 `fi≥7`（11.22s 起）追光全开、镜头后拉 1.05、名牌换成「七位跃迁者」+ 注脚（11.22s 起 0.38s）。
+  - S3 卡牌 12.0–16.8：6×0.8s，`outCubic(loc/0.55)` 旋转 60°；卡面纹理随字体就绪自动重绘（`cardFontKey()`）。
+  - S4 定版 16.8–19.8：群像按 `dd=|i-3|` 错峰 0.12s×dd 落位；落款 16.95s 起、标语 17.65s、CTA 17.95s、信息行 18.35s。
+- **3D 舞台**：`buildCastGL`（光环落位盘替代实体圆台：Torus×2 + 圆盘；追光柱 1.7×8.2；跟踪脚下辉光）+ `buildModesGL`（6×`PlaneGeometry(1.92,2.68)` 半径 3.3 圆环 + 背光 Sprite + 底座 Torus）；`updateCastGL(t,isFinale)`（弧线站位 / V 形站位 / 追光权重 / 压暗 0.42 / 曝光与光柱强度随聚焦）；`updateModesGL(t)`（环旋转、卡片缩放 0.9+0.16dk、邻卡 `vis=cos>0.16`、`dk=((cos-0.12)/0.88)^2.4`）；`renderGL` 新增 shot 3 分支（相机 0.28,0.56,7.95 lookAt 0.8,-0.04,0.2）；`modeCardCanvas(k)`/`modeIcon`/`ensureModeTexGL`/`cardFontKey`。
+- **2D 层**：`drawArrive/drawArrive2D`（出隧道白闪、速度残影、行星升起、字幕）；`drawCastHeader/drawCastPips/drawCastNameBlock/drawCast/drawCast2D`（大号角色名 60px SkyDisplay、序号、LEAPER / 07、7 格进度条）；`drawModesText/drawModes`（左栏衬线+序号+徽章+名+动词，2D 卡牌回退与邻卡残影，进度点 y=502）；`drawStarRain/finaleTextBlock/drawFinale/drawFinale2D`（36 条流星雨、V 形立绘回退、logo 142/90、标语 228、CTA 260、信息行 334）。已删除代码：`drawTitle*`、`MINI[]` 与全部 `mini*` 函数（约 420 行）。
+- **验证**：`tests/intro_check.mjs` **12/12 PASS**（`_run_intro_check.log`）：I2 `intro_0_tunnel m41.2 | intro_1_title m45 | intro_2_cast m41.7 | intro_3_classic m51 | intro_3_race m53.4 | intro_3_escape m51.4 | intro_3_purge m51.6 | intro_3_puzzle m53.5 | intro_3_survival m53.8 | intro_4_finale m44.2`；I2b `notes:10, muted→true→false`；I4 `dReveal≈24.0s, loadedAtReveal=3`；I5b `maxLt=2482`；I6 手机 `glcss 693×390`；I8 file:// `charsOn=7, chars2D=7, chars3D=0, texBroken=false, px.n=7, errs=[]`；I7 0 异常。截图：桌面 21 张（`intro_*`）+ 手机 `m_intro_{1_title,2b_cast,3_race,4_finale}.png`，逐张目视核对。
+- **限制**：定版仍带小号烫金「拾星跃迁」落款；内嵌字体仅覆盖当前文案用字（改文案需重跑 `tools/fetch_intro_fonts.py`）；音乐听感未真人试听；无头软渲染耗时仅供对比；线上链接未重新部署。
