@@ -11,7 +11,7 @@ const root = join(here, '..');
 const evDir = join(root, 'tests', 'evidence');
 mkdirSync(evDir, { recursive: true });
 const PORT = 9523;
-const URL_ = 'file:///C:/Users/Administrator/WorkBuddy/2026-12-18-11-26-17/sky-hop-3d/index.html';
+const URL_ = 'file:///C:/Users/Administrator/WorkBuddy/2026-12-18-11-26-17/sky-hop-3d/index.html?intro=0';
 const profile = mkdtempSync(join(tmpdir(), 'skyhop3d-sh15-'));
 const extra = process.argv.slice(2);
 const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [

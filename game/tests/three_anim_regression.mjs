@@ -18,7 +18,7 @@ const profile = mkdtempSync(join(tmpdir(), 'skyhop3d-anim-'));
 const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [
   '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--no-first-run', '--no-default-browser-check', '--window-size=1280,800',
-  `http://127.0.0.1:${HTTP_PORT}/index.html`
+  `http://127.0.0.1:${HTTP_PORT}/index.html?intro=0`
 ], { stdio: ['ignore', 'pipe', 'pipe'] });
 let targets = null;
 for (let i = 0; i < 80; i++) {
@@ -52,7 +52,7 @@ const rangeOf = (a, f) => +(maxOf(a, f) - minOf(a, f)).toFixed(3);
 await send('Runtime.enable'); await send('Page.enable');
 await sleep(900);
 for (let i = 0; i < 120; i++) {
-  const ok = await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady)`);
+  const ok = await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady&&ThreeApp.allCharsLoaded)`);
   if (ok === true) break;
   await sleep(250);
 }

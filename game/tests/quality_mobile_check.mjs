@@ -48,7 +48,7 @@ for (const P of PROFILES) {
   await send('Emulation.setDeviceMetricsOverride', { width: P.w, height: P.h, deviceScaleFactor: P.dsf, mobile: P.mobile });
   if (P.ua) await send('Emulation.setUserAgentOverride', { userAgent: P.ua, platform: 'Linux armv8l' });
   if (P.mobile) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  await send('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/index.html` });
+  await send('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/index.html?intro=0` });
   // 等页面脚本就绪（尚未加载完 3D 资源时立刻点开始，专门测试门闸）
   let booted = false;
   for (let i = 0; i < 200; i++) {

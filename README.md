@@ -1,5 +1,21 @@
 # sky-hop-3d 角色资产与集成工程
 
+## v1.9（2026-12-27）：启动卡顿/闪屏根治 + 开机宣传影片
+
+- **问题**：`ThreeApp.init` 用 `Promise.all` 同时解析 7 个 10–15MB GLB，主线程长任务 4.25s 级冻帧；旧 `boot()` 在 3D 未就绪时先画 2D 程序化影棚，待 `chars=7` 后把 `#gl3d` 直接 `display:block` 硬切（2D→写实 3D 闪屏）；期间 resize 反复重设画布、画质档位 tier2→tier0 连降又回升。
+- **启动治理三件套**：
+  1. **角色懒加载**（`assets/three-app.js`）：`A.chars` 预填 `null`，`A.init(canvas,{first})` 只 `await loadChar(first)`；`ready=true` 后由 `setTimeout(1400)` 起按「离当前选中由近到远」`idleGap()` 分片补齐其余 6 个；新增 `loadChar/idleGap/A.ensureChar/A.charReady/A.loadedCount/A.allCharsLoaded`，`renderStudio/renderGame` 对 `null` 角色直接跳过并触发 `ensureChar`。
+  2. **渲染门闸 + 淡入**：`scene3DState()` 增加 `A.chars[selectedChar]` 条件；`setLayer3D(c3,on)` 用 `opacity 0→1 (.38s)` 替代硬切；`resize` 合并到单个 rAF 并在处理完后补画一帧。
+  3. **画质自适应防抖**：新增 `sceneBusy()`（3D 未就绪或后台仍在加载角色时不降档）；预热 `warm<40 || now-calmSince<2600`；降档后稳 2.5s，升档需稳定 >24s 且 `ema<16.5`；「升档 <9s 又掉帧」则 180s 内锁定该档上限（`ceilScale/ceilTier/ceilUntil`）。
+- **实测（无头软渲染）**：3D 就绪时间 ~11.6s → ~5.7s；最长单次长任务 4250ms → 2393ms；不再出现 tier 连降。
+- **开机影片 `assets/intro.js`**（新增，纯 Canvas 2D + WebAudio 实时合成，零外部依赖，仅复用 7 张角色 PNG）：
+  - 加载于 `index.html` 的 `#stage` 之后，立刻以 `#skyIntro`（`fixed; z-index:99999`）覆盖全屏开播；主游戏 `glInit(); boot()` 推迟到影片结束/跳过，或定版镜头 +0.28s 预启动后，经 `SkyIntro.bindBoot(launchGame)` 交棒；揭幕时叠 `#skyIntro.si-boot` 遮罩「正在点亮星空 + 旋转星环」直到 `ThreeApp.ready && gameReady && chars.some(Boolean)` 连续 3 帧（或 14s 超时）再 0.6s 淡出。
+  - 5 镜头（960×540 逻辑坐标系 `sc=min(aw/960,ah/540)` 适配，手机竖屏画面旋转 90°）：S0 `0–1.5s` 星跃隧道（260 粒子拉丝 + 光核 + 打字机字幕）→ S1 `1.5–3.15s` 标题揭幕（金渐变大字 outBack、星环、星屑爆裂、`SKY-HOP`、`46 关 · 6 大玩法 · 7 位跃迁者`）→ S2 `3.15–5.3s` 七位跃迁者（由中心向外出场、名字色条、缓推镜头）→ S3 `5.3–8.1s` 六玩法蒙太奇（6 段 ×0.4667s：闯关/竞速/逃生/清剿/解谜/坚守 各配迷你实机画面 + 序号 + 动词）→ S4 `8.1–9.75s` 定版（星环 + 标语「星海无垠 · 一跃千里」+ 呼吸 CTA「点击任意处 · 开始拾星」+ 底部 7 角色群像）。
+  - 音频全程序合成（`tone/noise/pad/kick/sparkle` 按镜头时间表触发），首次手势 `unlock()`；纯演奏不依赖外部音频文件。
+  - 交互：任意处点击 / `Space/Enter/Esc/S` 即跳过；右下「跳过 ›」按钮；`?intro=0|off|false` 关闭、`?intro=1` 强制开启；无 WebGL 或 `navigator.webdriver` 自动跳过；调试接口 `SkyIntro.playing()/time()/freezeAt(t)/resume()/skip()/abort()`。
+  - 性能：星空底图与暗角缓存（整屏 1 次 drawImage）、径向光晕只填外接方框、动态分辨率（`perfEma>38` 每 1.25s ×0.82，下限 0.68）、`dt` 上限 0.2s。
+- **验证**：新增 `tests/intro_check.mjs` 9/9 PASS（覆盖层与播放、5 镜头画面指纹、点击跳过直进主游戏、后台分片补齐 7 角色、自然播完约 10s 自动进开始界面、`?intro=0` 仅解析当前角色、后台补齐过程长任务上限、手机 844×390 铺满与跳过按钮在视口内、0 异常）；新增 `tests/_boot_diag.mjs` 启动诊断、`tests/_intro_shots.mjs` 逐镜头截图（`evidence/intro_*.png`、`m_intro_*.png`）。既有回归全通过：`char_switch_regression`、`ggbond_chars_check`、`three_anim_regression`、`quality_mobile_check`、`modes_browser_check` 21/21、`gameplay_browser_check` 18/18、`modes_core_check` 9/9、`gameplay_upgrade_check` 8/8、`three_bg_regression` ALL PASS（各测试入口统一加 `?intro=0` 免影片干扰，需等全角色的脚本加 `ThreeApp.allCharsLoaded`）。详见 `docs/CHARACTER_QA.md` 第 23 节。
+
 ## v1.8（2026-12-27）：三角色按官方设定图重做为高清贴图 3D 模型（与原有 4 角色同级别）
 
 - **问题**：v1.7 的程序化顶点色模型只有 1.1–1.9 万顶点、无贴图，精细度与原有 minion/bean/monster（约 30 万顶点、3 张 PBR 贴图、15MB）差一个量级，且造型偏离官方设定（用户反馈「不像」「和原图一模一样」「之前角色怎么建造的这三个就怎么建造」）。

@@ -12,7 +12,7 @@ const srv = spawn('python', ['-m', 'http.server', String(HTTP_PORT), '--bind', '
 const profile = mkdtempSync(join(tmpdir(), 'skyhop3d-nailong-'));
 const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
-   '--no-first-run', '--window-size=1280,800', `http://127.0.0.1:${HTTP_PORT}/index.html`], { stdio: 'ignore' });
+   '--no-first-run', '--window-size=1280,800', `http://127.0.0.1:${HTTP_PORT}/index.html?intro=0`], { stdio: 'ignore' });
 let targets = null;
 for (let i = 0; i < 80; i++) {
   try { targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();

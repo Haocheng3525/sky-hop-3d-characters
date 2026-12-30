@@ -19,7 +19,7 @@ const profile = mkdtempSync(join(tmpdir(), 'skyhop3d-modes-'));
 const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
     '--no-first-run', '--window-size=1280,800', '--autoplay-policy=no-user-gesture-required',
-    `http://127.0.0.1:${HTTP_PORT}/index.html`], { stdio: 'ignore' });
+    `http://127.0.0.1:${HTTP_PORT}/index.html?intro=0`], { stdio: 'ignore' });
 let targets = null;
 for (let i = 0; i < 80; i++) {
   try {

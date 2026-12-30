@@ -14,7 +14,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const srv = spawn('python', ['-m', 'http.server', String(HTTP_PORT), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
 await sleep(700);
 const profile = mkdtempSync(join(tmpdir(), 'skyhop-gg-'));
-const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1280,800', `http://127.0.0.1:${HTTP_PORT}/index.html`], { stdio: 'ignore' });
+const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1280,800', `http://127.0.0.1:${HTTP_PORT}/index.html?intro=0`], { stdio: 'ignore' });
 let targets = null;
 for (let i = 0; i < 80; i++) { try { targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json(); if (targets.some(t => t.type === 'page' && t.url.includes('index.html'))) break; } catch {} await sleep(200); }
 const page = targets.find(t => t.type === 'page' && t.url.includes('index.html'));
@@ -28,7 +28,7 @@ const shot = async name => { const r = await send('Page.captureScreenshot', { fo
 let fails = 0;
 const check = (name, ok, detail) => { if (!ok) fails++; console.log((ok ? '[PASS] ' : '[FAIL] ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); };
 await send('Runtime.enable'); await send('Page.enable'); await sleep(800);
-for (let i = 0; i < 120; i++) { if (await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady)`) === true) break; await sleep(250); }
+for (let i = 0; i < 120; i++) { if (await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady&&ThreeApp.allCharsLoaded)`) === true) break; await sleep(250); }
 
 const info = JSON.parse(await evalJs(`JSON.stringify({
   names: CHAR_NAMES, chars: ThreeApp.chars.length,

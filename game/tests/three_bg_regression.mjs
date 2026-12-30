@@ -18,7 +18,7 @@ const profile = mkdtempSync(join(tmpdir(), 'skyhop3d-reg-'));
 const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [
   '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   '--no-first-run', '--no-default-browser-check', '--window-size=1280,800',
-  `http://127.0.0.1:${HTTP_PORT}/index.html`
+  `http://127.0.0.1:${HTTP_PORT}/index.html?intro=0`
 ], { stdio: ['ignore', 'pipe', 'pipe'] });
 let targets = null;
 for (let i = 0; i < 80; i++) {

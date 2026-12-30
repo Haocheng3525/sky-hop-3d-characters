@@ -8,7 +8,7 @@ const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const HTTP_PORT = 8795, PORT = 9555; const sleep = ms => new Promise(r => setTimeout(r, ms));
 const srv = spawn('python', ['-m', 'http.server', String(HTTP_PORT), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' }); await sleep(650);
 const profile = mkdtempSync(join(tmpdir(), 'skyhop3d-sw-'));
-const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1280,800', `http://127.0.0.1:${HTTP_PORT}/index.html`], { stdio: 'ignore' });
+const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1280,800', `http://127.0.0.1:${HTTP_PORT}/index.html?intro=0`], { stdio: 'ignore' });
 let targets = null; for (let i = 0; i < 80; i++) { try { targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json(); if (targets.some(t => t.type === 'page' && t.url.includes('index.html'))) break; } catch {} await sleep(200); }
 const page = targets.find(t => t.type === 'page' && t.url.includes('index.html')); const ws = new WebSocket(page.webSocketDebuggerUrl);
 let id = 0; const pending = new Map(); const exceptions = [];
@@ -25,7 +25,7 @@ const snap = async () => JSON.parse(await evalJs(`JSON.stringify({screen,selecte
   holder:ThreeApp.chars.map(c=>c.holder.visible), lvl:state.levelIndex,
   x:+state.player.x.toFixed(1),y:+state.player.y.toFixed(1)})`));
 await send('Runtime.enable'); await send('Page.enable'); await sleep(700);
-for (let i = 0; i < 120; i++) { if (await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady)`) === true) break; await sleep(250); }
+for (let i = 0; i < 120; i++) { if (await evalJs(`!!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady&&ThreeApp.allCharsLoaded)`) === true) break; await sleep(250); }
 await evalJs(`startGame()`); await sleep(600);
 const s0 = await snap();
 check('S1 游戏中显示换人按钮且角色与名字一致', s0.screen === 'playing' && s0.charBtn === 'flex' && s0.charNm === CHAR_NAMES[s0.selectedChar], s0);

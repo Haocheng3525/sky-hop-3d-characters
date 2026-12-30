@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const PORT = 9511;
-const URL = 'file:///C:/Users/Administrator/WorkBuddy/2026-12-18-11-26-17/sky-hop-3d/index.html';
+const URL = 'file:///C:/Users/Administrator/WorkBuddy/2026-12-18-11-26-17/sky-hop-3d/index.html?intro=0';
 const profile = mkdtempSync(join(tmpdir(), 'skyhop3d-probe-'));
 const extra = process.argv.slice(2);
 const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [

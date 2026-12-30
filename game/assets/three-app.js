@@ -341,7 +341,7 @@
     return T;
   };
   A.qualityInfo=function(){ return {tier:A.tier,mobile:MOBILE,cfg:TIERS[A.tier]}; };
-  A.init=async function(canvas){
+  A.init=async function(canvas,opts){
     if(A.ready) return true;
     if(A._promise) return A._promise;
     A._promise=(async()=>{
@@ -382,19 +382,73 @@
         base.position.set(0,-0.7,20); base.receiveShadow=true; A.scene.add(base);
         A.studioBase=base;
         A.gameRoot=new THREE.Group(); A.scene.add(A.gameRoot); A.gameRoot.visible=false;
-        A.chars=await Promise.all(CHARS.map(assemble));
-        for(const c of A.chars) A.scene.add(c.holder);
+        // v1.9 懒加载：启动时只解析当前选中的角色，其余角色等首屏可交互后逐个后台补齐。
+        // 旧版 Promise.all 同时解析 7 个 10~15MB 的 GLB，主线程会冻住 2~4 秒（卡顿 + 画质档位误降导致闪屏）。
+        A.chars=new Array(CHARS.length).fill(null);
+        A.charsLoaded=0;
+        let first=(opts&&Number.isFinite(opts.first))?opts.first|0:0;
+        first=Math.max(0,Math.min(CHARS.length-1,first));
+        const c0=await loadChar(first);
+        if(!c0) throw new Error('character failed to load: '+CHARS[first].id);
         A.ready=true;
+        // 后台补齐其余角色：每载入一个都让出主线程，绝不与首屏渲染/开场动画抢时间
+        (async()=>{
+          await new Promise(r=>setTimeout(r,1400));
+          const order=CHARS.map((_,i)=>i).filter(i=>i!==first)
+            .sort((a,b)=>Math.abs(a-first)-Math.abs(b-first));
+          for(const i of order){
+            if(A.chars[i]) continue;
+            await idleGap();
+            if(A.chars[i]) continue;
+            try{ await loadChar(i); }catch(e){ console.warn('[ThreeApp] char load failed',CHARS[i].id,e); }
+            await idleGap();
+          }
+          A.allCharsLoaded=A.chars.every(Boolean);
+        })();
         return true;
       }catch(e){ A.error=String(e&&e.stack||e); console.error('[ThreeApp] init failed',e); return false; }
     })();
     return A._promise;
   };
 
+  // ---------- 角色按需加载（v1.9） ----------
+  // 单角色：解析 GLB + 生成 22 骨蒙皮并挂入场景；同索引并发调用共享同一 promise
+  function loadChar(i){
+    i=i|0;
+    if(A.chars[i]) return Promise.resolve(A.chars[i]);
+    const slots=A._charLoading||(A._charLoading={});
+    if(slots[i]) return slots[i];
+    slots[i]=assemble(CHARS[i]).then(c=>{
+      A.chars[i]=c; A.charsLoaded=(A.charsLoaded||0)+1;
+      c.holder.visible=false;
+      if(A.scene) A.scene.add(c.holder);
+      delete slots[i];
+      return c;
+    },e=>{ delete slots[i]; throw e; });
+    return slots[i];
+  }
+  function idleGap(){
+    return new Promise(r=>{
+      if(typeof window.requestIdleCallback==='function') window.requestIdleCallback(()=>r(),{timeout:500});
+      else setTimeout(r,140);
+    });
+  }
+  // 供页面/测试显式请求某个角色：切换角色、进入角色选择、进入关卡前调用
+  A.ensureChar=function(i){
+    // init 完成前（A.chars 还是空数组/场景未建）不处理，boot 时会按当时的 selectedChar 加载
+    if(!A.scene||!A.chars||A.chars.length!==CHARS.length) return Promise.resolve(null);
+    return loadChar(i).catch(()=>null);
+  };
+  A.charReady=function(i){ return !!(A.chars&&A.chars[i]); };
+  A.loadedCount=function(){ return (A.chars||[]).filter(Boolean).length; };
+  A.allCharsLoaded=false;
+
   // 角色选择：单独大图展示当前选中角色，点击卡片即切换；Jump 动画可点按钮/卡片触发
   A.triggerJump=function(){ A._jumpTimer=0.9; };
   A.renderStudio=function(selected,W,H,t){
     if(!A.ready||!A.renderer) return false;
+    // 选中的角色还没解析完：立刻触发加载，本帧交回页面用 2D 程序化影棚兜底（不显示空舞台）
+    if(!A.chars[selected]){ A.ensureChar(selected); return false; }
     const r=A.renderer, sc=A.scene;
     const dt=Math.min(0.05,Math.max(0,t-(A._lastT||t))); A._lastT=t;
     A._selected=selected;
@@ -425,6 +479,7 @@
     const cam=new THREE.PerspectiveCamera(36,W/stageH,5,300);
     cam.position.set(0,22,95); cam.lookAt(0,20,20); cam.updateProjectionMatrix();
     A.chars.forEach((c,i)=>{
+      if(!c) return;
       c.holder.visible=(i===selected);
       c.holder.position.set(0,0,20);
       c.holder.scale.setScalar(CHAR_H);
@@ -1387,7 +1442,8 @@
     endInst();
     // 主角：四个 GLB 角色共享统一 1 米身高 / 朝向；蒙皮骨架驱动跑/跳/落地动作
     const sel=opt.selectedChar||0, ch=A.chars[sel];
-    for(let i=0;i<A.chars.length;i++) A.chars[i].holder.visible=(i===sel);
+    if(!ch) A.ensureChar(sel);                                   // 极端情况（运行中切到未加载角色）：马上补齐
+    for(let i=0;i<A.chars.length;i++) if(A.chars[i]) A.chars[i].holder.visible=(i===sel);
     const pl=st.player, pxx=pl.x+pl.w/2, py=WY(pl.y+pl.h);
     if(ch){
       const dtA=dt, tm=opt.t||0;

@@ -27,7 +27,9 @@
   #stage.rotated{transform:rotate(90deg);max-width:none;max-height:none}
   #gl{display:block;width:100%;height:100%}
   /* GitHub CC0 资产的 three.js 渲染层，与 #gl 同尺寸叠放 */
-  #gl3d{position:absolute;inset:0;display:none;width:100%;height:100%;pointer-events:none}
+  #gl3d{position:absolute;inset:0;display:none;width:100%;height:100%;pointer-events:none;
+    opacity:0;transition:opacity .38s ease}
+  #gl3d.on{opacity:1}
   #ui{position:absolute;inset:0;pointer-events:none}
   .hudbox{position:absolute;top:2.9%;height:6.7%;display:flex;align-items:center;gap:14px;
     padding:0 14px;background:var(--panel);border:1.5px solid var(--border);border-radius:8px;
@@ -331,6 +333,8 @@
   <div id="rotate">横屏游玩体验更佳</div>
   <div id="fallback">当前浏览器不支持 WebGL，无法运行《拾星跃迁 3D》。<br>请使用支持 WebGL 的较新浏览器打开本文件。</div>
 </div>
+<!-- v1.9 开机影片：紧跟 #stage 之后立即开播（纯 2D + WebAudio，不依赖下方 3D 资源） -->
+<script src="assets/intro.js"></script>
 <!-- GitHub 开源资产渲染依赖（本地离线可用，MIT） -->
 <script src="assets/lib/three.min.js"></script>
 <script src="assets/lib/GLTFLoader.js"></script>
@@ -2114,6 +2118,8 @@ function qualityProfile(mobile){
   }
   QUALITY.maxScale=1; QUALITY.skyScale=1;
   QUALITY.scale=1; QUALITY.dpr=QUALITY.base; QUALITY.ema=16.7; QUALITY.warm=0; QUALITY.startAt=performance.now();
+  QUALITY.calmSince=0; QUALITY.lastDropAt=0; QUALITY.lastUpAt=0; QUALITY.ceilUntil=0;
+  QUALITY.ceilScale=undefined; QUALITY.ceilTier=undefined;
 }
 qualityProfile(QUALITY.mobile);
 window.QUALITY=QUALITY;
@@ -2129,28 +2135,51 @@ function commitQuality(){
   if(window.ThreeApp&&ThreeApp.setTier){ try{ ThreeApp.setTier(QUALITY.tier); }catch(_){} }
 }
 function qualityFloor(){ return QUALITY.mobile?1.1:1.0; }
+// v1.9：3D 资源仍在加载/解析期间不做任何画质升降档（这段的掉帧是加载造成的，不是渲染撑不住）
+function sceneBusy(){
+  const A=window.ThreeApp;
+  if(!A||!A.ready||!A.gameReady) return true;
+  if(!A.chars||!A.chars[selectedChar]) return true;
+  if(A._charLoading){ for(const k in A._charLoading){ if(A._charLoading[k]) return true; } }
+  return false;
+}
 function updateQuality(rawMs,now){
   if(rawMs>250) return;                               // 切后台/卡顿尖峰不计入
   QUALITY.ema=QUALITY.ema*0.88+rawMs*0.12;
-  // 前 ~1.6s 只做预热采样（着色器编译/资源首帧开销不计入降档判断）
-  if(QUALITY.warm<40||now-QUALITY.startAt<1600){ QUALITY.warm++; QUALITY.adjAt=now; return; }
-  if(now-QUALITY.adjAt<1200) return;
+  if(sceneBusy()){ QUALITY.warm=0; QUALITY.calmSince=now; QUALITY.adjAt=now; return; }
+  // 就绪后再预热 ~2.6s / 40 帧（着色器编译、贴图上传、首帧开销不计入降档判断）
+  if(QUALITY.warm<40||now-(QUALITY.calmSince||now)<2600){ QUALITY.warm++; QUALITY.adjAt=now; return; }
+  if(now-QUALITY.adjAt<1500) return;
   if(QUALITY.ema>28){
+    if(now-(QUALITY.lastDropAt||0)<2500){ QUALITY.adjAt=now; return; }   // 降档后先稳 2.5s 再考虑继续降
     const floor=qualityFloor();
+    let changed=false;
     if(QUALITY.base*QUALITY.scale>floor+0.02){
       // 流畅优先：先小幅降渲染倍率（每步 0.06，严重掉帧 0.12），下限 1x 像素保证不糊
       const step=QUALITY.ema>42?0.12:0.06;
       QUALITY.scale=Math.max(floor/QUALITY.base,QUALITY.scale-step);
-      commitQuality();
+      changed=true;
     } else if(QUALITY.tier>0){
       // 倍率到底仍掉帧：降场景档位（草密度/阴影刷新/天空刷新）
-      setQualityTier(QUALITY.tier-1); commitQuality();
+      setQualityTier(QUALITY.tier-1); changed=true;
     }
-  } else if(QUALITY.ema<17.5 && now-QUALITY.adjAt>3200){
-    if(QUALITY.scale<QUALITY.maxScale-0.001){
-      QUALITY.scale=Math.min(QUALITY.maxScale,QUALITY.scale+0.05); commitQuality();
-    } else if(QUALITY.tier<2 && QUALITY.ema<16){
-      setQualityTier(QUALITY.tier+1); commitQuality();
+    if(changed){
+      // 刚升档不到 9s 又掉帧 = 这台设备撑不住高一档：锁定上限，不再来回升降（升降档会重建画布与平台，来回切就是闪屏）
+      if(QUALITY.lastUpAt&&now-QUALITY.lastUpAt<9000){
+        QUALITY.ceilScale=QUALITY.scale; QUALITY.ceilTier=QUALITY.tier; QUALITY.ceilUntil=now+180000;
+      }
+      QUALITY.lastDropAt=now;
+      commitQuality();
+    }
+  } else if(QUALITY.ema<16.5 && now-QUALITY.adjAt>24000 && now-(QUALITY.lastDropAt||0)>20000){
+    // 回升要谨慎：必须长时间稳定、且不超过失败记忆锁定的上限
+    const lockCeil=now<QUALITY.ceilUntil;
+    const maxS=lockCeil&&QUALITY.ceilScale!==undefined?QUALITY.ceilScale:QUALITY.maxScale;
+    const maxT=lockCeil&&QUALITY.ceilTier!==undefined?QUALITY.ceilTier:2;
+    if(QUALITY.scale<maxS-0.001){
+      QUALITY.scale=Math.min(maxS,QUALITY.scale+0.04); QUALITY.lastUpAt=now; commitQuality();
+    } else if(QUALITY.tier<maxT && QUALITY.ema<15.5){
+      setQualityTier(QUALITY.tier+1); QUALITY.lastUpAt=now; commitQuality();
     }
   }
   QUALITY.adjAt=now;
@@ -2474,12 +2503,14 @@ function scene3DState(){
   const A=window.ThreeApp;
   if(!A) return 'offline';
   if(A.error||A.gameError) return 'failed';
-  if(A.ready&&A.gameReady) return 'ready';
+  // 当前选中的角色也已解析完成，才算真正就绪（v1.9 懒加载后不能只看 ready）
+  if(A.ready&&A.gameReady&&A.chars&&A.chars[selectedChar]) return 'ready';
   return 'loading';
 }
 function showLoading(on){ if(loadEl) loadEl.classList.toggle('on',!!on); }
 function enterGameWhenReady(levelIdx){
   pendingLevel=(typeof levelIdx==='number'&&levelIdx>=0)?levelIdx:0;
+  if(window.ThreeApp&&ThreeApp.ensureChar) ThreeApp.ensureChar(selectedChar);
   if(scene3DState()!=='loading'){ startGame(pendingLevel); return; }
   pendingStart='game'; loadSince=performance.now(); showLoading(true);
   if(loadTimer) return;
@@ -2872,6 +2903,8 @@ function setSelectedChar(i){
   try{ localStorage.setItem('skyhop_char',String(selectedChar)); }catch(_){}
   syncCharHud();
   updateCharPicker();
+  // v1.9 角色按需解析：切到哪个角色就立刻优先加载它，不空窗、不拖首屏
+  if(window.ThreeApp&&ThreeApp.ensureChar) ThreeApp.ensureChar(selectedChar);
 }
 // 游戏中即时换人：不改关卡进度、位置、速度与碰撞，只切换渲染角色
 function cycleChar(delta){
@@ -3569,21 +3602,32 @@ function renderStudio(){
     gl.clearColor(C.sky[0][0],C.sky[0][1],C.sky[0][2],1);
   }
 }
+// v1.9：2D/3D 层切换用淡入（旧版直接 display 硬切，从 2D 背景跳到 3D 时肉眼就是一次闪屏）
+function setLayer3D(c3,on){
+  if(on){
+    if(c3.style.display!=='block'){
+      c3.style.display='block'; c3.classList.remove('on');
+      void c3.offsetWidth;            // 强制回流，让 opacity 0→1 的过渡真正生效
+      c3.classList.add('on');
+    }
+  } else if(c3.style.display!=='none'){
+    c3.style.display='none'; c3.classList.remove('on');
+  }
+}
 function render(){
   if(!gl)return;
   const c3=document.getElementById('gl3d');
   if(screen==='select'){
-    // GitHub CC0 GLB 角色影棚就绪时优先使用；未完成加载时回退到程序化影棚
+    // GitHub CC0 GLB 角色影棚就绪时优先使用；未完成加载时回退到程序化影棚（角色未解析完时也先兜底）
     if(window.ThreeApp&&ThreeApp.ready){
-      c3.style.display='block';
       // 影棚在暂停/开始界面也要持续做待机与跳跃预览：用真实时钟，不用会冻结的关卡计时
-      if(ThreeApp.renderStudio(selectedChar,canvas.width,canvas.height,performance.now()/1000))return;
+      if(ThreeApp.renderStudio(selectedChar,canvas.width,canvas.height,performance.now()/1000)){ setLayer3D(c3,true); return; }
     }
-    c3.style.display='none';
+    setLayer3D(c3,false);
     renderStudio(); return;
   }
-  const use3D=window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady;
-  c3.style.display=use3D?'block':'none';
+  const use3D=window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady&&ThreeApp.chars&&ThreeApp.chars[selectedChar];
+  setLayer3D(c3,!!use3D);
   const t=state.levelTime;
   // SH-08 §1.2/§1.3：38° 透视；SH-13 相机沿 X 跟随玩家（整体平移 eye/center，保持视角不变）
   const w=state.level.width||CONFIG.canvas.width;
@@ -3673,7 +3717,8 @@ function updateCharPicker(){
   });
 }
 let selectReturn='start';
-function openCharSelect(){ selectReturn=screen==='paused'?'paused':'start'; screen='select'; clearInput(); updateCharPicker(); }
+function openCharSelect(){ selectReturn=screen==='paused'?'paused':'start'; screen='select'; clearInput(); updateCharPicker();
+  if(window.ThreeApp&&ThreeApp.ensureChar) ThreeApp.ensureChar(selectedChar); }
 function closeCharSelect(){ screen=selectReturn; }
 updateCharPicker();
 selCards.forEach(c=>{
@@ -3860,7 +3905,17 @@ EL('charBtn').addEventListener('pointerdown',e=>{
 });
 window.addEventListener('blur',()=>{if(performance.now()<ignoreBlurUntil)return;pauseGame();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseGame();});
-const onResize=()=>{if(gl)resize();else syncOrientation();};
+// v1.9：resize 事件合并到下一帧只处理一次（手机地址栏/全屏切换会连发多次 resize，反复重设画布就是闪屏来源）；
+// 尺寸变化会清空画布缓冲，处理完立刻补画一帧，杜绝中间空白帧。
+let resizeRaf=0;
+const onResize=()=>{
+  if(resizeRaf) return;
+  resizeRaf=requestAnimationFrame(()=>{
+    resizeRaf=0;
+    if(gl){ resize(); try{ render(); }catch(_){ } }
+    else syncOrientation();
+  });
+};
 window.addEventListener('resize',onResize);
 window.addEventListener('orientationchange',()=>setTimeout(onResize,150));
 window.addEventListener('pageshow',()=>setTimeout(onResize,50));
@@ -3899,18 +3954,36 @@ function boot(){
   if(window.ThreeApp&&!ThreeApp.ready){
     const c3=document.getElementById('gl3d');
     c3.width=canvas.width; c3.height=canvas.height;
-    ThreeApp.init(c3).then(ok=>{ if(ok){ if(ThreeApp.setTier)ThreeApp.setTier(QUALITY.tier); if(screen==='select')c3.style.display='block'; } });
+    // v1.9 懒加载：先只解析当前选中的角色（首屏最快可玩）；关卡素材并行加载（两者互不阻塞）
+    ThreeApp.init(c3,{first:selectedChar}).then(ok=>{
+      if(ok){
+        if(ThreeApp.setTier)ThreeApp.setTier(QUALITY.tier);
+        if(screen==='select')c3.style.display='block';
+      }
+    });
     if(ThreeApp.setTier)ThreeApp.setTier(QUALITY.tier);
-    ThreeApp.initGame();
+    if(ThreeApp.initGame)ThreeApp.initGame();
   }
 }
 // 所有 const/let、shader 源码、函数与事件监听初始化完毕后再启动，避免 glInit()/boot() 触发 TDZ
+// v1.9 开机影片优先：主游戏初始化（glInit + 3D 资源解析）推迟到影片结束/跳过之后，避免与影片抢主线程
+function launchGame(){
+  if(window.__gameBooted) return;
+  window.__gameBooted=true;
+  glInit(); boot();
+}
+window.__bootGame=launchGame;
 if(!gl){
   fallback.style.display='flex';
   stage.style.width='min(96vw,960px)';
   stage.style.height='min(54vw,540px)';
   syncOrientation();
-} else { glInit(); boot(); }
+  if(window.SkyIntro&&window.SkyIntro.abort) window.SkyIntro.abort();
+} else if(window.SkyIntro&&window.SkyIntro.available){
+  window.SkyIntro.bindBoot(launchGame);
+} else {
+  launchGame();
+}
 </script>
 </body>
 </html>

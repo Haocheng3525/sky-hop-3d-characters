@@ -278,3 +278,35 @@
 - **卡片与实机**：`tests/_regen_cards.mjs` 重生成 7 张卡片（`chaorenqiang.png 141,693 B`、`bobi.png 156,944 B`、`zhuzhuxia.png 189,261 B`）；实拍 `gg_select_desktop.png`、`gg_game_{chaorenqiang,bobi,zhuzhuxia}.png` 等 8 张已更新。
 - **验证**：`tests/ggbond_chars_check.mjs` 11/11 PASS；`tests/char_switch_regression.mjs` 8/8 PASS；`tests/three_anim_regression.mjs` 21/21 PASS；`tests/modes_core_check.mjs` 9/9、`tests/modes_browser_check.mjs` 21/21（首跑「符文解谜通关」1 项因加载更重时序抖动失败，重跑全过）、`tests/gameplay_upgrade_check.mjs` 8/8、`tests/gameplay_browser_check.mjs` 18/18（首跑 1 项时序抖动，重跑全过）。
 - **说明**：v1.7 程序化生成脚本已归档为 `tools/legacy/make_ggbond_chars_glb_v1_procedural.py`，不再为交付资产来源；`tools/gen3d_refs/` 保存 T-pose 参考图与提交脚本。模型为按官方设定图重建的高还原版本，非官方原始模型文件；线上链接本轮未重新部署，待用户确认。
+
+## 23. 启动卡顿/闪屏根治 + 开机宣传影片（2026-12-27）
+用户反馈「点开游戏的时候卡顿，老是闪屏这个界面」，并要求「做个开机视频，结合游戏玩法和人物形象，镶入到游戏开机里面，高级一点」。
+
+- **诊断**（`tests/_boot_diag.mjs`，无头 Edge 软渲染，注入 rAF 间隔 / longtask / DOM 状态采样）：
+  - 主线程长任务 `[7378, 4249]ms`：`ThreeApp.init` 里 `Promise.all(CHARS.map(assemble))` 并发解析 7 个 10–15MB GLB。
+  - 时间线：t=3.4s 起每帧用 2D 程序化影棚绘制（`ch=0, ready=false`）→ t=7.2s `gameReady` → t=11.6s `chars=7, ready=true` 后 `#gl3d` 由 `display:none` 直接 `display:block`，画风从 2D 跳到写实 3D = 闪屏。
+  - 同时 `onResize` 每次事件同步 `resize()` 重设画布（1256→1198 宽抖动），画质 `updateQuality` 把 tier2 连降到 tier0 又回升。
+- **修复 A：角色懒加载**（`assets/three-app.js`）
+  - `A.chars = new Array(CHARS.length).fill(null)`；`A.init(canvas,{first})` 只 `await loadChar(first)`。`A.ready=true` 后 `setTimeout(1400)` 起按离当前选中由近到远顺序 `await idleGap(); await loadChar(i); await idleGap()` 分片补齐。
+  - 新增 `loadChar(i)`（去重 Promise 缓存）、`idleGap()`（rIC 兜底 setTimeout 140ms）、`A.ensureChar(i)`、`A.charReady(i)`、`A.loadedCount()`、`A.allCharsLoaded`；`renderStudio/renderGame` 与 `A.chars.forEach` 跳过 `null`；`setSelectedChar/openCharSelect/enterGameWhenReady` 触发 `ensureChar`。
+- **修复 B：门闸与淡入**（`index.html`）
+  - `scene3DState()` 增加 `A.chars && A.chars[selectedChar]`；`setLayer3D(c3,on)` 用 `#gl3d{opacity:0;transition:.38s} #gl3d.on{opacity:1}` 替代 display 硬切，切换后强制回流。
+  - `onResize` 合并到单个 rAF，resize 完成后补画一帧。
+- **修复 C：画质自适应防抖**
+  - 新增 `sceneBusy()`（3D 未就绪或 `!allCharsLoaded` 且正在加载时不算降档）；`warm` 判定改为 `warm<40 || now-calmSince<2600`；降档后至少稳 2.5s；升档需 `now-lastUpAt>24s && ema<16.5`；若升档后 9s 内又掉帧，写 `ceilScale/ceilTier/ceilUntil=now+180s` 锁定上限。
+- **修复 D：开机影片**（新增 `assets/intro.js`，约 900 行，纯 Canvas 2D + WebAudio 合成，除 7 张角色 PNG 外零外部依赖）
+  - 启动流程：`index.html` 在 `#stage` 后同步引入 `intro.js`，立即建 `#skyIntro` 覆盖层（`position:fixed;z-index:99999`）开播；主游戏 `glInit(); boot()` 经 `window.__bootGame = launchGame` 推迟到 `SkyIntro.bindBoot(launchGame)` 回调（影片自然播完、被跳过、或 S4 定版 +0.28s 预启动）。
+  - 镜头表（960×540 逻辑坐标系，`sc=min(aw/960,ah/540)` 适配，竖屏旋转 90°）：
+    - S0 `0–1.5s` 星跃隧道：`WARP` 260 粒子拉丝 + 光核 + 打字机字幕「星雨坠落的夜晚，群星在等待一位跃迁者。」+ 末段白闪；
+    - S1 `1.5–3.15s` 标题揭幕：`drawLogo` 逐字 outBack 金字 + 星环 + 星屑爆裂 + `SKY-HOP` + 「46 关 · 6 大玩法 · 7 位跃迁者」；
+    - S2 `3.15–5.3s` 七位跃迁者：`CAST_DELAY=[3,2,4,1,5,0,6]` 由中心向外出场、`CAST_DRAW=[0,6,1,5,2,4,3]` 绘制层级、名字/色条/扩散环/`zk` 缓推；
+    - S3 `5.3–8.1s` 六玩法蒙太奇：6 段 ×0.4667s，`MINI=[miniClassic,miniRace,miniEscape,miniPurge,miniPuzzle,miniSurvival]`，左栏序号/徽章/玩法名/动词，右侧 570×360 圆角剧框，顶部「6 大玩法 · 轮番上阵」，底部 6 指示点；
+    - S4 `8.1–9.75s` 定版：星环 + 标题 + 标语「星海无垠 · 一跃千里」+ 呼吸 CTA「点击任意处 · 开始拾星」+ 信息条 + 底部 7 角色群像。
+  - 交棒揭幕：`finish()` → `startBootOnce()`（只执行一次）→ `#skyIntro.si-boot` 黑幕「正在点亮星空」+ 旋转星环 → 轮询 `ThreeApp.ready && gameReady && chars.some(Boolean)` 连续 3 帧或 14s 超时 → `reveal()`（`si-out` 0.6s 淡出后移除节点）。
+  - 音频：`tone/noise/pad/kick/sparkle` 实时合成，`evs` 时间表对齐镜头；autoplay 限制下首次 `pointerdown/keydown` 调 `unlock()`，`stop()` 后 `suspend`。
+  - 开关与调试：`?intro=0/off/false` 或 无 WebGL 或 `navigator.webdriver===true` 自动禁用，`?intro=1/on/true` 强制开启；`SkyIntro.available/playing()/time()/freezeAt(t)/resume()/skip()/abort()/bindBoot(cb)`。
+  - 性能：`spaceBackdrop()` 缓存静态星空（1 次 drawImage 代替 1 线性 + 4 径向整屏填充）、`drawVignette()` 480×270 缓存、`fillRadial` 只填外接方框、动态分辨率（`perfEma>38` 每 1.25s ×0.82，下限 0.68）、`dt` 上限 0.2s。
+- **验证**：`tests/intro_check.mjs` 9/9 PASS —— I1 覆盖层播放且主游戏未启动；I2 五镜头亮度指纹互异；I3 点击跳过直进开始界面；I3b 后台补齐 7 角色；I4 自然播完 `dReveal≈13.0s, loadedAtReveal=1, natural:true`；I5a `?intro=0` 时 `tReady≈5.7s, n=1`（仅解析当前角色）；I5b 最长单任务 `2393ms`（由 4250ms 降）；I6 手机 844×390 铺满且跳过按钮在视口内；I7 0 异常。
+- **回归**：`char_switch_regression` 8/8、`ggbond_chars_check` 11/11、`three_anim_regression` 21/21、`quality_mobile_check` ALL PASS、`modes_core_check` 9/9、`modes_browser_check` 21/21、`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18、`three_bg_regression` ALL PASS（所有 `tests/*.mjs` 入口加 `?intro=0`；需全角色的等待条件加 `ThreeApp.allCharsLoaded`）。
+- **证据**：`tests/evidence/intro_{0_tunnel,1_title,2_cast,3_classic,3_race,3_escape,3_purge,3_puzzle,3_survival,4_finale}.png`、`m_intro_{title,cast,finale}.png`、`_boot_diag.txt`。
+- **限制**：性能数字均来自无头软件渲染（比真机慢数倍），仅用于前后对比；真机帧率未实测。线上链接未重新部署，待用户确认。
