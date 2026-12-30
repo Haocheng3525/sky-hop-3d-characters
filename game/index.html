@@ -333,10 +333,10 @@
   <div id="rotate">横屏游玩体验更佳</div>
   <div id="fallback">当前浏览器不支持 WebGL，无法运行《拾星跃迁 3D》。<br>请使用支持 WebGL 的较新浏览器打开本文件。</div>
 </div>
-<!-- v1.9 开机影片：紧跟 #stage 之后立即开播（纯 2D + WebAudio，不依赖下方 3D 资源） -->
+<!-- v1.9 开机影片：three.js 先就位，影片立刻开播（3D 舞台 + 2D 叠加，WebGL 不可用时回退纯 2D；主游戏 glInit/boot 仍在影片结束后） -->
+<script src="assets/lib/three.min.js"></script>
 <script src="assets/intro.js"></script>
 <!-- GitHub 开源资产渲染依赖（本地离线可用，MIT） -->
-<script src="assets/lib/three.min.js"></script>
 <script src="assets/lib/GLTFLoader.js"></script>
 <script src="assets/lib/RoomEnvironment.js"></script>
 <script src="assets/three-app.js"></script>

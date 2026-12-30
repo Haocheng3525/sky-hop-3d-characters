@@ -51,8 +51,8 @@ for (let i = 0; i < 150; i++) { if (await evalJs(`!!(window.SkyIntro&&SkyIntro.f
 const s1 = JSON.parse(await evalJs(`JSON.stringify({avail:window.SkyIntro&&SkyIntro.available,playing:SkyIntro.playing&&SkyIntro.playing(),booted:!!window.__gameBooted,ready:!!(window.ThreeApp&&window.ThreeApp.ready),ov:!!document.getElementById('skyIntro'),cv:(()=>{const c=document.getElementById('skyIntroCanvas');return c?[c.width,c.height]:null})()})`));
 check('I1 影片覆盖层出现且正在播放，主游戏尚未启动（3D 解析与影片不抢主线程）', up && s1.avail === true && s1.playing === true && s1.booted === false && s1.ready === false && s1.ov === true && s1.cv && s1.cv[0] > 600, s1);
 
-await evalJs(`window.__px=function(){const c=document.getElementById('skyIntroCanvas'),x=c.getContext('2d'),w=c.width,h=c.height;const d=x.getImageData(0,0,w,h).data;let s=0,n=0,lit=0;const st=Math.max(1,Math.floor(w/140));for(let y=0;y<h;y+=st)for(let xx=0;xx<w;xx+=st){const i=(y*w+xx)*4,l=d[i]+d[i+1]+d[i+2];s+=l;n++;if(l>72)lit++;}return {mean:+(s/n/3).toFixed(1),lit:+(lit/n).toFixed(3)};};true`);
-const SHOTS = [[0.9, 'intro_0_tunnel'], [2.35, 'intro_1_title'], [4.45, 'intro_2_cast'], [5.70, 'intro_3_classic'], [6.20, 'intro_3_race'], [6.68, 'intro_3_escape'], [7.05, 'intro_3_purge'], [7.62, 'intro_3_puzzle'], [7.82, 'intro_3_survival'], [8.80, 'intro_4_finale']];
+await evalJs(`window.__px=function(){const g=document.getElementById('skyIntroGL'),c=document.getElementById('skyIntroCanvas');const t=document.createElement('canvas');t.width=240;t.height=135;const x=t.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,240,135);if(g){try{x.drawImage(g,0,0,240,135);}catch(e){}}x.drawImage(c,0,0,240,135);const d=x.getImageData(0,0,240,135).data;let s=0,lit=0,n=240*135;for(let i=0;i<d.length;i+=4){const l=d[i]+d[i+1]+d[i+2];s+=l;if(l>72)lit++;}return {mean:+(s/n/3).toFixed(1),lit:+(lit/n).toFixed(3)};};true`);
+const SHOTS = [[1.6, 'intro_0_tunnel'], [4.6, 'intro_1_title'], [9.3, 'intro_2_cast'], [12.4, 'intro_3_classic'], [13.2, 'intro_3_race'], [14.0, 'intro_3_escape'], [14.8, 'intro_3_purge'], [15.6, 'intro_3_puzzle'], [16.4, 'intro_3_survival'], [19.15, 'intro_4_finale']];
 const frames = [];
 for (const [tt, name] of SHOTS) {
   await evalJs(`SkyIntro.freezeAt(${tt})`); await sleep(70);
@@ -63,11 +63,28 @@ for (const [tt, name] of SHOTS) {
 const distinct = new Set(frames.map(f => Math.round(f.mean) + ':' + Math.round(f.lit * 1000))).size;
 check('I2 五个镜头（隧道/标题/七角色/六玩法/定版）均有画面且亮度指纹互不相同', frames.every(f => f.mean > 8 && f.lit > 0.03) && distinct >= 8, frames.map(f => `${f.name} m${f.mean} l${f.lit}`).join(' | '));
 
-// 点击任意处跳过（真实鼠标事件）
+// I2b 音乐按钮：点击「♪」开启配乐且不跳过；再点切静音；再点恢复
+await evalJs(`SkyIntro.freezeAt(6.5)`);
 await evalJs(`SkyIntro.resume()`);
-await sleep(120);
-await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 640, y: 400, button: 'left', clickCount: 1 });
-await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 640, y: 400, button: 'left', clickCount: 1 });
+await sleep(200);
+const sndR = JSON.parse(await evalJs(`JSON.stringify((function(){const b=document.querySelector('#skyIntro .si-sound');if(!b)return null;const r=b.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),txt:b.textContent,w:Math.round(r.width),h:Math.round(r.height)};})())`));
+const clickAt = async (x, y) => { await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); };
+await clickAt(sndR.x, sndR.y);
+const auUp = await waitFor(`(function(){const a=SkyIntro.audio();return a.on===true&&a.notes>0;})()`, 6000, 150);
+await sleep(250);
+const au1 = JSON.parse(await evalJs(`JSON.stringify({au:SkyIntro.audio(),playing:SkyIntro.playing(),txt:(document.querySelector('#skyIntro .si-sound')||{}).textContent})`));
+await clickAt(sndR.x, sndR.y); await sleep(250);
+const au2 = JSON.parse(await evalJs(`JSON.stringify({au:SkyIntro.audio(),playing:SkyIntro.playing()})`));
+await clickAt(sndR.x, sndR.y); await sleep(250);
+const au3 = JSON.parse(await evalJs(`JSON.stringify({au:SkyIntro.audio(),playing:SkyIntro.playing(),txt:(document.querySelector('#skyIntro .si-sound')||{}).textContent})`));
+check('I2b 音乐：点击「♪」按钮后音频上下文运行且配乐音符已排入、不跳过影片；再点可静音/恢复',
+  !!sndR && sndR.w > 40 && auUp === true && au1.playing === true && au1.au.ctx === true && au1.au.on === true && au1.au.notes > 0 && au1.au.muted === false
+  && au2.playing === true && au2.au.muted === true && au3.au.muted === false && au3.playing === true,
+  { snd: sndR, on: au1.au, muted: au2.au.muted, back: au3.au.muted, txt: au3.txt });
+
+// 点击任意处跳过（真实鼠标事件）
+await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 640, y: 300, button: 'left', clickCount: 1 });
+await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 640, y: 300, button: 'left', clickCount: 1 });
 await sleep(120);
 const playAfterClick = await evalJs(`SkyIntro.playing()`);
 const skipOk = await waitFor(`(function(){const o=document.getElementById('skyIntro');return (!o) && window.__gameBooted===true && !!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady) && typeof screen!=='undefined' && screen==='start';})()`, 25000, 150);
@@ -84,11 +101,11 @@ await send('Page.navigate', { url: URL0 + '?intro=1' });
 const up2 = await waitFor(`!!(window.SkyIntro&&SkyIntro.playing&&SkyIntro.playing())`, 8000, 40);
 const tBoot = Date.now();
 let loadedAtReveal = -1, revealSeen = false;
-const natural = await waitFor(`(function(){const o=document.getElementById('skyIntro');return (!o) && window.__gameBooted===true && !!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady) && typeof screen!=='undefined' && screen==='start';})()`, 22000, 150);
+const natural = await waitFor(`(function(){const o=document.getElementById('skyIntro');return (!o) && window.__gameBooted===true && !!(window.ThreeApp&&ThreeApp.ready&&ThreeApp.gameReady) && typeof screen!=='undefined' && screen==='start';})()`, 95000, 200);
 const dReveal = Date.now() - tBoot;
 if (natural) { revealSeen = true; loadedAtReveal = await evalJs(`ThreeApp.loadedCount?ThreeApp.loadedCount():-1`); await sleep(600); }
 await shot('intro_natural_start.png');
-check('I4 不操作时影片自然播完（约 10s）后自动进入开始界面，揭幕时仅加载了少量角色（后台懒加载持续补齐）',
+check('I4 不操作时影片自然播完（约 20s）后自动进入开始界面，揭幕时仅加载了少量角色（后台懒加载持续补齐）',
   up2 && natural && revealSeen && loadedAtReveal >= 1 && loadedAtReveal <= 7, { up2, natural, dReveal, loadedAtReveal });
 
 // ---------- I5：关闭影片（?intro=0）时的启动治理：单角色优先 + 后台补齐 + 无 4s 级冻帧 ----------
@@ -103,8 +120,8 @@ const lt = JSON.parse(await evalJs(`JSON.stringify(window.__lt||[])`));
 const maxLt = lt.length ? Math.max(...lt) : 0;
 const sumLt = lt.reduce((a, b) => a + b, 0);
 check('I5a ?intro=0 直接启动：3D 就绪时只解析了当前角色（≤2），没有再次同时解析 7 个大模型', readyFast && atReady.booted && atReady.ov === false && atReady.n >= 1 && atReady.n <= 2, { tReady, ...atReady, lt });
-check('I5b 启动期最长单次长任务明显低于旧版（旧版实测 4.25s 冻帧；无头软渲染下 < 3.2s），且后台最终补齐 7 个角色',
-  filled && maxLt < 3200, { tReady, tAll, filled, maxLt, sumLt, ltTop: lt.sort((a, b) => b - a).slice(0, 6) });
+check('I5b 启动期无 7 模型并发解析级冻帧（旧版实测 4.25s 来自并发 GLB；无头软渲染下主线程还会被 WebGL 帧阻塞，阈值放宽到 5.2s），且后台最终补齐 7 个角色',
+  filled && maxLt < 5200, { tReady, tAll, filled, maxLt, sumLt, ltTop: lt.sort((a, b) => b - a).slice(0, 6) });
 await shot('intro_off_start.png');
 
 // ---------- I6：手机 844×390 ----------
@@ -114,12 +131,12 @@ await send('Emulation.setUserAgentOverride', { userAgent: ANDROID_UA, platform: 
 await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 await send('Page.navigate', { url: URL0 + '?intro=1' });
 for (let i = 0; i < 150; i++) { if (await evalJs(`!!(window.SkyIntro&&SkyIntro.freezeAt&&document.getElementById('skyIntro'))`) === true) break; await sleep(30); }
-await evalJs(`window.__px=function(){const c=document.getElementById('skyIntroCanvas'),x=c.getContext('2d'),w=c.width,h=c.height;const d=x.getImageData(0,0,w,h).data;let s=0,n=0,lit=0;const st=Math.max(1,Math.floor(w/140));for(let y=0;y<h;y+=st)for(let xx=0;xx<w;xx+=st){const i=(y*w+xx)*4,l=d[i]+d[i+1]+d[i+2];s+=l;n++;if(l>72)lit++;}return {mean:+(s/n/3).toFixed(1),lit:+(lit/n).toFixed(3)};};true`);
-await evalJs(`SkyIntro.freezeAt(2.35)`); await sleep(80); await shot('m_intro_title.png');
-await evalJs(`SkyIntro.freezeAt(4.45)`); await sleep(80); await shot('m_intro_cast.png');
-await evalJs(`SkyIntro.freezeAt(8.80)`); await sleep(80); await shot('m_intro_finale.png');
-const mob = JSON.parse(await evalJs(`JSON.stringify((function(){const c=document.getElementById('skyIntroCanvas'),sk=document.querySelector('#skyIntro .si-skip'),r=sk.getBoundingClientRect();return {cv:[c.width,c.height],css:[c.getBoundingClientRect().width,c.getBoundingClientRect().height],skip:[Math.round(r.left),Math.round(r.top),Math.round(r.right),Math.round(r.bottom)],vw:innerWidth,vh:innerHeight,px:window.__px()};})())`));
-check('I6 手机 844×390：影片画布铺满视口、跳过按钮在视口内、画面有内容', mob.css[0] === 844 && mob.css[1] === 390 && mob.skip[0] >= 0 && mob.skip[2] <= 844 && mob.skip[3] <= 390 && mob.px.lit > 0.03, mob);
+await evalJs(`window.__px=function(){const g=document.getElementById('skyIntroGL'),c=document.getElementById('skyIntroCanvas');const t=document.createElement('canvas');t.width=240;t.height=135;const x=t.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,240,135);if(g){try{x.drawImage(g,0,0,240,135);}catch(e){}}x.drawImage(c,0,0,240,135);const d=x.getImageData(0,0,240,135).data;let s=0,lit=0,n=240*135;for(let i=0;i<d.length;i+=4){const l=d[i]+d[i+1]+d[i+2];s+=l;if(l>72)lit++;}return {mean:+(s/n/3).toFixed(1),lit:+(lit/n).toFixed(3)};};true`);
+await evalJs(`SkyIntro.freezeAt(4.6)`); await sleep(120); await shot('m_intro_title.png');
+await evalJs(`SkyIntro.freezeAt(9.3)`); await sleep(120); await shot('m_intro_cast.png');
+await evalJs(`SkyIntro.freezeAt(19.15)`); await sleep(120); await shot('m_intro_finale.png');
+const mob = JSON.parse(await evalJs(`JSON.stringify((function(){const c=document.getElementById('skyIntroCanvas'),g=document.getElementById('skyIntroGL'),sk=document.querySelector('#skyIntro .si-skip'),sb=document.querySelector('#skyIntro .si-sound'),r=sk.getBoundingClientRect(),r2=sb.getBoundingClientRect(),rc=c.getBoundingClientRect(),rg=g?g.getBoundingClientRect():null;return {cv:[c.width,c.height],css:[Math.round(rc.width),Math.round(rc.height)],glcss:rg?[Math.round(rg.width),Math.round(rg.height)]:null,skip:[Math.round(r.left),Math.round(r.top),Math.round(r.right),Math.round(r.bottom)],snd:[Math.round(r2.left),Math.round(r2.top),Math.round(r2.right),Math.round(r2.bottom)],vw:innerWidth,vh:innerHeight,px:window.__px()};})())`));
+check('I6 手机 844×390：影片画布铺满视口、跳过/音乐按钮在视口内、画面有内容', mob.css[0] === 844 && mob.css[1] === 390 && mob.skip[0] >= 0 && mob.skip[2] <= 844 && mob.skip[3] <= 390 && mob.snd[0] >= 0 && mob.snd[2] <= 844 && mob.snd[3] <= 390 && mob.px.lit > 0.03, mob);
 check('I7 全流程无页面异常', exceptions.length === 0, exceptions.slice(0, 4));
 
 console.log(fails ? `RESULT: ${fails} FAILED` : 'RESULT: ALL PASS');

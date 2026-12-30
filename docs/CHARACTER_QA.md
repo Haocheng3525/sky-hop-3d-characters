@@ -310,3 +310,19 @@
 - **回归**：`char_switch_regression` 8/8、`ggbond_chars_check` 11/11、`three_anim_regression` 21/21、`quality_mobile_check` ALL PASS、`modes_core_check` 9/9、`modes_browser_check` 21/21、`gameplay_upgrade_check` 8/8、`gameplay_browser_check` 18/18、`three_bg_regression` ALL PASS（所有 `tests/*.mjs` 入口加 `?intro=0`；需全角色的等待条件加 `ThreeApp.allCharsLoaded`）。
 - **证据**：`tests/evidence/intro_{0_tunnel,1_title,2_cast,3_classic,3_race,3_escape,3_purge,3_puzzle,3_survival,4_finale}.png`、`m_intro_{title,cast,finale}.png`、`_boot_diag.txt`。
 - **限制**：性能数字均来自无头软件渲染（比真机慢数倍），仅用于前后对比；真机帧率未实测。线上链接未重新部署，待用户确认。
+
+## 24. 开机影片升级：放慢节奏 + 原创配乐 + 3D/2D 混合舞台（2026-12-30）
+用户反馈 v1.9 影片「太快了不要那么快」「加一个好听的音乐」「做高级一点，3D/2D 或者结合一下」。据此把 9.75s 纯 2D 影片升级为 19.8s 的 3D 舞台 + 2D 叠加混合影片，并配上实时合成的原创主题曲。代码：`assets/intro.js`（v2.0，旧版存档 `tools/legacy/intro_v19.bak.js`）；`index.html` 把 `assets/lib/three.min.js` 提到 `intro.js` 之前（仍是本地离线、主游戏初始化仍在影片结束后）。
+
+- **节奏（秒）**：`T={tunnel:0,title:3.0,cast:6.0,modes:12.0,modeLen:0.8,finale:16.8,end:19.8}`，比 v1.9 放慢约 2 倍；主游戏预启动提前量 `finale+0.55s`，`finish()` 时释放影片 WebGL。
+  - 隧道 0–3.0：字幕打字机 0.62–2.37s，白闪 2.58–3.0；标题 3.0–6.0：四字 3.2/3.4/3.6/3.8s 各 0.72s outBack，SKY-HOP 4.55s、信息条 5.0s，5.68s 起淡出；角色 6.0–12.0：出场 `6.2 + delayIdx*0.42s`、每次 0.9s，名牌再延迟 0.42s，9.15s 起底部说明；六玩法 12.0–16.8：每段 0.8s；定版 16.8–19.8：标题 16.95s 起、标语 17.65s、CTA 17.95s、信息胶囊 18.35s。
+- **配乐（`audio` 模块重写）**：D 大调、前段 80BPM（拍 0.75s）→ 蒙太奇 100BPM（拍 0.6s）→ 定版慢板收束；和弦 `D(add9)` → `D–Bm` → `G–D–A–Bm` → `D–A–Bm–G–A–D` → `D`。
+  - 合成：pad（三角+锯齿失谐/低通包络）、lead（三角拨弦+锯齿层）、pluck 琶音、FM bell（载波 1× + 调制 3.5×，指数衰减）、bass（正弦+2× 三角）、kick/snare/hat/cymbal、boom、riser；程序化 2.3s 立体声混响 IR + 压缩器母带（阈值 -16、比 3）。
+  - 调度：`tick(t)` 用 `AudioContext.currentTime - startAt` 对齐影片时间，提前 0.4s 精确排入音符；自动播放被拦截时按钮显示「♪ 开启音乐」并脉冲提示，点击只解锁音频不跳过，播放中可静音/恢复（`M` 键同效，`SkyIntro.audio()` 暴露 `{ctx,on,muted,notes}`）。
+- **3D+2D 混合**：`#skyIntroGL`（three.js r147，`preserveDrawingBuffer`，像素上限 2400×1350、PR≤1.35）在下，`#skyIntroCanvas`（2D，transparent）在上，`renderFrame(t)` 先 `renderGL(t)` 再画叠加层。
+  - 3D：1400 星点+220 星尘 Points（加色）、星云 Sprite×4、曲速隧道 360 条 LineSegments（每帧更新端点 z）+ 光核 Sprite、低模浮空岛×4（Hemisphere+Directional）、星环 Torus×3、七角色平面 1.56×1.95（`THREE.Texture(img)` sRGB，billboard，outBack 缩放，底部色光，16 晶体，地面光环）。
+  - 2D：隧道光束/字幕/白闪，标题光晕/星屑/金字/副标/信息条，七角色顶部标题/地面光带/星屑/名牌（`projectGL` 把 3D 脚底投影回 960×540 逻辑坐标）/说明，六玩法蒙太奇（满屏 2D，期间跳过 GL 渲染），定版标题/标语/CTA/信息胶囊/星屑。
+  - 回退与释放：THREE 缺失/WebGL 建失败 → `glOK=false`，走 `drawTunnel2D/drawTitle2D/drawCast2D/drawFinale2D`；`disposeGL()` 在 `finish()/abort()` 调用（`renderer.dispose()` + 移除画布，不强制 loseContext，避免部分环境第二次建上下文变慢）。
+- **验证**：`tests/intro_check.mjs` 10/10 PASS（I1 覆盖层/播放；I2 十帧 3D+2D 合成亮度指纹互异；I2b 音乐按钮解锁、音符排入 `notes>0`、不跳过、静音/恢复；I3 点击跳过；I3b 后台补齐 7 角色；I4 自然播完 `dReveal≈23–24s, loadedAtReveal=1`；I5a `?intro=0` `tReady≈4.4s, n=1`；I5b 最长单任务 `2045ms`（阈值放宽至 5.2s：无头软渲染下主线程还会被软件 WebGL 帧阻塞，实测同机波动 2.0–4.8s）；I6 手机 844×390 画布铺满、跳过/音乐按钮在视口内、`glcss 844×390`；I7 0 异常）。回归复跑：`char_switch_regression` 8/8、`three_bg_regression` ALL PASS、`quality_mobile_check` ALL PASS。
+- **证据**：`tests/evidence/intro_{0_tunnel,1_title,2_cast,2b_cast,3_classic,3_race,3_escape,3_purge,3_puzzle,3_survival,4_finale}.png`、`m_intro_{title,cast,finale}.png`（已目视核对：3D 浮空岛/星环/七角色站位/名牌跟投影/定版信息胶囊均正常）。
+- **限制**：音乐听感未经真人试听（自动化只验证音频上下文运行、音符调度量与不报错），仅按乐理/和声/配器设计；无头软渲染下影片单帧可能被拉长（`dt` 上限 0.2s），真机 GPU 帧率与 iOS 静音键/自动播放策略待真机确认；线上链接未重新部署。

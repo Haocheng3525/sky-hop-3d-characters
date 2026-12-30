@@ -32,16 +32,12 @@ await send('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/index.html?int
 for (let i = 0; i < 150; i++) { if (await evalJs(`!!(window.SkyIntro&&SkyIntro.freezeAt)`) === true) break; await sleep(30); }
 const targetsT = (process.env.IONLY ? process.env.IONLY.split(',').map(s => +s) : null);
 const list = [
-  [0.35, 'intro_0a_tunnel'], [0.95, 'intro_0_tunnel'], [1.42, 'intro_0b_white'],
-  [1.7, 'intro_1a_title'], [2.35, 'intro_1_title'], [2.95, 'intro_1b_title'],
-  [3.3, 'intro_2a_cast'], [3.7, 'intro_2_cast'], [4.45, 'intro_2b_cast'], [4.95, 'intro_2c_cast'],
-  [5.42, 'intro_3a_classic'], [5.7, 'intro_3_classic'],
-  [5.95, 'intro_3b_race'], [6.18, 'intro_3_race'],
-  [6.42, 'intro_3c_escape'], [6.66, 'intro_3_escape'],
-  [6.86, 'intro_3d_purge'], [7.15, 'intro_3_purge'],
-  [7.38, 'intro_3e_puzzle'], [7.62, 'intro_3_puzzle'],
-  [7.72, 'intro_3f_survival'], [8.08, 'intro_3_survival'],
-  [8.25, 'intro_4a_finale'], [8.75, 'intro_4_finale'], [9.35, 'intro_4b_finale']
+  [0.5, 'intro_0a_tunnel'], [1.6, 'intro_0_tunnel'], [2.75, 'intro_0b_white'],
+  [3.7, 'intro_1a_title'], [4.7, 'intro_1_title'], [5.5, 'intro_1b_title'],
+  [6.9, 'intro_2a_cast'], [7.9, 'intro_2_cast'], [9.3, 'intro_2b_cast'], [10.7, 'intro_2c_cast'],
+  [12.4, 'intro_3a_classic'], [12.9, 'intro_3_classic'],
+  [13.3, 'intro_3_race'], [14.1, 'intro_3_escape'], [14.9, 'intro_3_purge'], [15.7, 'intro_3_puzzle'], [16.5, 'intro_3_survival'],
+  [17.9, 'intro_4a_finale'], [19.15, 'intro_4_finale'], [19.6, 'intro_4b_finale']
 ].filter(x => !targetsT || targetsT.includes(x[0]));
 const prefix = MOBILE ? 'm_' : '';
 for (const [tt, name] of list) {

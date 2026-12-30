@@ -1,4 +1,11 @@
-/* 拾星跃迁 · 开机影片（v1.9 新增）
+/* 拾星跃迁 · 开机影片 v2.0（v1.9 新增，v2.0 升级为 3D+2D 混合 + 原创配乐 + 慢节奏 19.8s）
+ * 视觉：three.js 实时 3D 舞台（星空/星云/曲速隧道/浮空岛/金属星环/七角色 3D 站位）+ Canvas 2D 叠加层（金色标题、星屑、
+ *       角色名牌按 3D 投影跟随、六玩法 2D 蒙太奇、CTA）；WebGL 不可用时自动回退纯 2D。
+ * 音乐：WebAudio 实时合成的 D 大调原创主题曲（80BPM 前段 → 100BPM 蒙太奇 → 定版全奏），含铺底 pad、拨弦/钟琴旋律、
+ *       贝斯、鼓组、混响与压缩；右下角「♪」按钮可开/关（也支持 M 键）。
+ * 节奏（秒）：S0 隧道 0–3.0 / S1 标题 3.0–6.0 / S2 七角色 6.0–12.0 / S3 六玩法 12.0–16.8 / S4 定版 16.8–19.8。
+
+ * 以下为 v1.9 原说明：
  * ------------------------------------------------------------------
  * 打开游戏时先播一段 ~9.7s 的电影感开场片，再进入开始界面：
  *   S0 星跃隧道：深空跃迁，星轨拉丝，字幕逐字浮现
@@ -36,13 +43,13 @@
   // ---------------- 1. 常量与工具 ----------------
   var W = 960, H = 540;
   var T = {
-    tunnel: 0,       // 星跃隧道
-    title: 1.5,      // 标题揭幕
-    cast: 3.15,      // 角色走场
-    modes: 5.3,      // 玩法蒙太奇
-    modeLen: 0.4667, // 每个玩法小剧场时长
-    finale: 8.1,     // 定版
-    end: 9.75        // 自动落幕
+    tunnel: 0,       // 星跃隧道（3.0s）
+    title: 3.0,      // 标题揭幕（3.0s）
+    cast: 6.0,       // 七位跃迁者（6.0s）
+    modes: 12.0,     // 六大玩法蒙太奇（4.8s）
+    modeLen: 0.8,    // 每个玩法小剧场时长
+    finale: 16.8,    // 定版（3.0s）
+    end: 19.8        // 自动落幕
   };
   var FONT = '"PingFang SC","Microsoft YaHei","Hiragino Sans GB","Noto Sans CJK SC","Noto Sans SC",sans-serif';
   var MOBILE = (function () {
@@ -181,112 +188,432 @@
     { x: 760, y: 296, s: 0.4, ph: 5.1, a: 0.32 }
   ];
 
-  // ---------------- 4. 音频（WebAudio 实时合成配乐/音效） ----------------
+  // ---------------- 4. 音频（WebAudio 实时合成原创主题曲：D 大调，前段 80BPM → 蒙太奇 100BPM；含混响/压缩/鼓组/主旋律） ----------------
   var audio = (function () {
-    var ac = null, master = null, noiseBuf = null, dead = false, evs = [], ei = 0;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var MASTER_VOL = 0.62;
+    var ac = null, master = null, wet = null, rev = null, comp = null, noiseBuf = null, dead = false;
+    var muted = false, startAt = null, noteIdx = 0, scheduled = 0, stopped = false;
+
+    // ---- 音高 ----
+    var STEP = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
+    function nf(name) {
+      var m = /^([A-G]#?)(-?\d)$/.exec(name);
+      if (!m) return 440;
+      var midi = (parseInt(m[2], 10) + 1) * 12 + STEP[m[1]];
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
     function ensure() {
-      if (ac || dead) return ac;
+      if (ac) return ac;
+      if (dead || !AC) { dead = true; return null; }
       try {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) { dead = true; return null; }
         ac = new AC();
-        master = ac.createGain(); master.gain.value = 0.55; master.connect(ac.destination);
-        var len = Math.floor(ac.sampleRate * 1.5), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0), r = mulberry32(5);
-        for (var i = 0; i < len; i++) d[i] = r() * 2 - 1;
-        noiseBuf = buf;
-        if (ac.state === 'suspended') { ac.resume().catch(function () { }); }
+        comp = ac.createDynamicsCompressor();
+        comp.threshold.value = -16; comp.knee.value = 20; comp.ratio.value = 3; comp.attack.value = 0.006; comp.release.value = 0.28;
+        master = ac.createGain(); master.gain.value = MASTER_VOL;
+        master.connect(comp); comp.connect(ac.destination);
+        // 混响（程序化脉冲响应）
+        var sr = ac.sampleRate, len = Math.floor(sr * 2.3), ir = ac.createBuffer(2, len, sr), r = mulberry32(31337);
+        for (var ch = 0; ch < 2; ch++) {
+          var d = ir.getChannelData(ch);
+          for (var i = 0; i < len; i++) { var k = i / len; d[i] = (r() * 2 - 1) * Math.pow(1 - k, 2.2) * (0.35 + 0.65 * Math.exp(-k * 5.5)); }
+        }
+        rev = ac.createConvolver(); rev.buffer = ir;
+        wet = ac.createGain(); wet.gain.value = 0.34; rev.connect(wet); wet.connect(comp);
+        // 噪声源
+        var nl = Math.floor(sr * 2), nb = ac.createBuffer(1, nl, sr), nd = nb.getChannelData(0);
+        for (i = 0; i < nl; i++) nd[i] = r() * 2 - 1; noiseBuf = nb;
+        if (ac.state === 'suspended') { try { var pr = ac.resume(); if (pr && pr.catch) pr.catch(function () { }); } catch (e) { } }
       } catch (e) { dead = true; ac = null; }
       return ac;
     }
-    function unlock() { if (ac && ac.state !== 'running') { try { ac.resume(); } catch (e) { } } }
-    function tone(freq, dur, type, vol, o) {
-      if (!ac || ac.state !== 'running') return;
-      o = o || {};
+    function send(node, amt) {
+      if (!amt || !wet) return;
+      try { var g = ac.createGain(); g.gain.value = amt; node.connect(g); g.connect(wet); } catch (e) { }
+    }
+
+    // ---- 合成器 ----
+    function pluck(t, note, dur, vol, bright) {
+      if (!ac) return;
       try {
-        var t0 = ac.currentTime + (o.delay || 0);
-        var os = ac.createOscillator(), g = ac.createGain();
-        os.type = type || 'sine'; os.frequency.setValueAtTime(freq, t0);
-        if (o.to) os.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), t0 + dur);
-        g.gain.setValueAtTime(0.0001, t0);
-        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + (o.attack || 0.008));
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        os.connect(g); g.connect(master); os.start(t0); os.stop(t0 + dur + 0.06);
+        var f = nf(note), o = ac.createOscillator(), fl = ac.createBiquadFilter(), g = ac.createGain();
+        o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.detune.setValueAtTime(-3, t);
+        fl.type = 'lowpass'; fl.Q.value = 0.7;
+        fl.frequency.setValueAtTime(Math.min(5600, f * (bright || 3.6)), t);
+        fl.frequency.exponentialRampToValueAtTime(Math.max(260, f * 0.85), t + Math.max(0.08, dur));
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(fl); fl.connect(g); g.connect(master); send(g, 0.34);
+        o.start(t); o.stop(t + dur + 0.06);
+        var o2 = ac.createOscillator(), g2 = ac.createGain();
+        o2.type = 'sine'; o2.frequency.setValueAtTime(f * 2, t);
+        g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.2), t + 0.006);
+        g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.55);
+        o2.connect(g2); g2.connect(master); send(g2, 0.5);
+        o2.start(t); o2.stop(t + dur * 0.6 + 0.05);
       } catch (e) { }
     }
-    function noise(dur, vol, f0, f1, q) {
-      if (!ac || ac.state !== 'running' || !noiseBuf) return;
+    function bell(t, note, vol, dur) {
+      if (!ac) return;
+      dur = dur || 1.7;
       try {
-        var t0 = ac.currentTime;
+        var f = nf(note), car = ac.createOscillator(), mod = ac.createOscillator(), mg = ac.createGain(), g = ac.createGain();
+        car.type = 'sine'; car.frequency.setValueAtTime(f, t);
+        mod.type = 'sine'; mod.frequency.setValueAtTime(f * 3.5, t);
+        mg.gain.setValueAtTime(f * 1.7, t); mg.gain.exponentialRampToValueAtTime(f * 0.06, t + 0.85);
+        mod.connect(mg); mg.connect(car.frequency);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.006);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.32), t + 0.32);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        car.connect(g); g.connect(master); send(g, 0.55);
+        car.start(t); mod.start(t); car.stop(t + dur + 0.06); mod.stop(t + dur + 0.06);
+      } catch (e) { }
+    }
+    function lead(t, note, dur, vol) {
+      if (!ac) return;
+      pluck(t, note, dur, vol, 4.6);
+      try {
+        var f = nf(note), o = ac.createOscillator(), fl = ac.createBiquadFilter(), g = ac.createGain();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t); o.detune.setValueAtTime(6, t);
+        fl.type = 'lowpass'; fl.Q.value = 0.8;
+        fl.frequency.setValueAtTime(Math.min(3400, f * 3.2), t);
+        fl.frequency.exponentialRampToValueAtTime(Math.max(500, f * 1.1), t + Math.max(0.15, dur));
+        var atk = 0.03, rel = Math.min(0.4, dur * 0.35), susT = t + Math.max(atk + 0.02, dur - rel);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.4), t + atk);
+        g.gain.setValueAtTime(Math.max(0.0002, vol * 0.26), susT);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(fl); fl.connect(g); g.connect(master); send(g, 0.42);
+        o.start(t); o.stop(t + dur + 0.06);
+      } catch (e) { }
+    }
+    function pad(t, notes, dur, vol) {
+      if (!ac) return;
+      var atk = Math.min(0.9, dur * 0.36), rel = Math.min(0.95, dur * 0.4);
+      var susT = t + Math.max(atk + 0.03, dur - rel);
+      for (var i = 0; i < notes.length; i++) {
+        try {
+          var f = nf(notes[i]);
+          var a = ac.createOscillator(), fa = ac.createBiquadFilter(), ga = ac.createGain();
+          a.type = 'triangle'; a.frequency.setValueAtTime(f, t); a.detune.setValueAtTime(i % 2 ? 5 : -5, t);
+          fa.type = 'lowpass'; fa.frequency.setValueAtTime(Math.min(2400, f * 4.2), t); fa.Q.value = 0.5;
+          ga.gain.setValueAtTime(0.0001, t); ga.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.56), t + atk);
+          ga.gain.setValueAtTime(Math.max(0.0002, vol * 0.56), susT);
+          ga.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          a.connect(fa); fa.connect(ga); ga.connect(master); send(ga, 0.5);
+          a.start(t); a.stop(t + dur + 0.06);
+          var b = ac.createOscillator(), fb = ac.createBiquadFilter(), gb = ac.createGain();
+          b.type = 'sawtooth'; b.frequency.setValueAtTime(f, t); b.detune.setValueAtTime(i % 2 ? -9 : 9, t);
+          fb.type = 'lowpass'; fb.Q.value = 0.6;
+          fb.frequency.setValueAtTime(640, t); fb.frequency.linearRampToValueAtTime(1250, t + dur * 0.55);
+          gb.gain.setValueAtTime(0.0001, t); gb.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.17), t + atk + 0.15);
+          gb.gain.setValueAtTime(Math.max(0.0002, vol * 0.17), susT);
+          gb.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          b.connect(fb); fb.connect(gb); gb.connect(master); send(gb, 0.55);
+          b.start(t); b.stop(t + dur + 0.06);
+        } catch (e) { }
+      }
+    }
+    function bass(t, note, dur, vol) {
+      if (!ac) return;
+      try {
+        var f = nf(note), o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(f, t);
+        var rel = Math.min(0.25, dur * 0.4), susT = t + Math.max(0.05, dur - rel);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.025);
+        g.gain.setValueAtTime(Math.max(0.0002, vol * 0.82), susT);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(master);
+        o.start(t); o.stop(t + dur + 0.06);
+        var o2 = ac.createOscillator(), g2 = ac.createGain();
+        o2.type = 'triangle'; o2.frequency.setValueAtTime(f * 2, t);
+        g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.2), t + 0.03);
+        g2.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o2.connect(g2); g2.connect(master);
+        o2.start(t); o2.stop(t + dur + 0.06);
+      } catch (e) { }
+    }
+    function noiseRaw(t, dur, vol, type, f0, f1, q, wetAmt) {
+      if (!ac || !noiseBuf) return;
+      try {
         var src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
-        var bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q || 0.9;
-        bp.frequency.setValueAtTime(f0, t0); bp.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + dur);
+        var fl = ac.createBiquadFilter(); fl.type = type; fl.Q.value = q || 0.8;
+        fl.frequency.setValueAtTime(f0, t); if (f1) fl.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
         var g = ac.createGain();
-        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + dur * 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        src.connect(bp); bp.connect(g); g.connect(master); src.start(t0); src.stop(t0 + dur + 0.05);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + Math.min(0.012, dur * 0.25));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        src.connect(fl); fl.connect(g); g.connect(master); if (wetAmt) send(g, wetAmt);
+        src.start(t, (t * 7.31) % 1.6); src.stop(t + dur + 0.06);
       } catch (e) { }
     }
-    function pad(freqs, dur, vol, type) {
-      for (var i = 0; i < freqs.length; i++) tone(freqs[i], dur, type || 'triangle', vol * (i === 0 ? 1.15 : 0.8), { attack: 0.16 });
+    function kick(t, vol) {
+      if (!ac) return;
+      try {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(136, t); o.frequency.exponentialRampToValueAtTime(44, t + 0.15);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.4);
+      } catch (e) { }
     }
-    function kick(vol) { tone(118, 0.34, 'sine', vol || 0.2, { to: 40, attack: 0.004 }); }
-    function sparkle(freq, delay, vol) { tone(freq, 0.5, 'sine', vol || 0.045, { delay: delay || 0, attack: 0.006 }); tone(freq * 2, 0.22, 'sine', (vol || 0.045) * 0.5, { delay: delay || 0, attack: 0.006 }); }
+    function snare(t, vol) {
+      noiseRaw(t, 0.17, vol, 'bandpass', 1900, 1500, 0.7, 0.25);
+      if (!ac) return;
+      try {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'triangle'; o.frequency.setValueAtTime(188, t);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.5), t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.12);
+      } catch (e) { }
+    }
+    function hat(t, vol, open) { noiseRaw(t, open ? 0.22 : 0.045, vol, 'highpass', 7800, 9200, 0.6, 0.12); }
+    function cymbal(t, vol, dur) { noiseRaw(t, dur || 1.5, vol, 'highpass', 5200, 7200, 0.5, 0.4); }
+    function boom(t, vol) {
+      if (!ac) return;
+      try {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(76, t); o.frequency.exponentialRampToValueAtTime(30, t + 1.1);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + 1.3);
+      } catch (e) { }
+      noiseRaw(t, 0.85, vol * 0.32, 'lowpass', 900, 180, 0.6, 0.35);
+    }
+    function riser(t, dur, vol, f0, f1) {
+      if (!ac || !noiseBuf) return;
+      try {
+        var src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+        var fl = ac.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = 1.1;
+        fl.frequency.setValueAtTime(f0 || 380, t); fl.frequency.exponentialRampToValueAtTime(f1 || 5400, t + dur);
+        var g = ac.createGain();
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + dur * 0.92);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.08);
+        src.connect(fl); fl.connect(g); g.connect(master); send(g, 0.4);
+        src.start(t, 0.2); src.stop(t + dur + 0.12);
+        var o = ac.createOscillator(), go = ac.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(880, t + dur);
+        go.gain.setValueAtTime(0.0001, t); go.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 0.32), t + dur * 0.9);
+        go.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.06);
+        o.connect(go); go.connect(master); send(go, 0.4); o.start(t); o.stop(t + dur + 0.1);
+      } catch (e) { }
+    }
 
-    evs = [
-      { t: 0.06, f: function () { tone(55, 1.0, 'sine', 0.10); tone(82.4, 0.9, 'sine', 0.06); noise(0.9, 0.11, 420, 2400, 0.7); } },
-      { t: 0.92, f: function () { tone(73.4, 0.8, 'sine', 0.085); tone(110, 0.7, 'triangle', 0.035); } },
-      { t: 1.38, f: function () { noise(0.22, 0.16, 600, 3600, 0.8); tone(280, 0.22, 'sawtooth', 0.045, { to: 1000 }); } },
-      { t: 1.55, f: function () { kick(0.24); pad([220, 261.6, 329.6, 440], 1.45, 0.042); sparkle(1760, 0.02, 0.035); sparkle(2637, 0.12, 0.025); } },
-      { t: 2.02, f: function () { pad([174.6, 220, 261.6, 349.2], 0.95, 0.032); } },
-      { t: 2.56, f: function () { [659.3, 784, 880, 1046.5].forEach(function (f, i) { tone(f, 0.28, 'sine', 0.04, { delay: i * 0.065 }); }); } },
-      // S2 角色出场：五声音阶上行
-      { t: 3.28, f: function () { tone(392, 0.3, 'triangle', 0.06); } },
-      { t: 3.37, f: function () { tone(523.3, 0.28, 'triangle', 0.055); } },
-      { t: 3.46, f: function () { tone(587.3, 0.26, 'triangle', 0.05); } },
-      { t: 3.55, f: function () { tone(659.3, 0.26, 'triangle', 0.05); } },
-      { t: 3.64, f: function () { tone(784, 0.28, 'triangle', 0.048); } },
-      { t: 3.73, f: function () { tone(880, 0.28, 'triangle', 0.045); } },
-      { t: 3.82, f: function () { tone(1046.5, 0.4, 'sine', 0.045); tone(523.3, 0.4, 'triangle', 0.04); } },
-      { t: 4.35, f: function () { sparkle(1568, 0, 0.028); sparkle(2093, 0.13, 0.022); } },
-      // S3 六玩法：每段一个鼓点 + 音高上行
-      { t: 5.3, f: function () { kick(0.15); tone(392, 0.14, 'triangle', 0.07); } },
-      { t: 5.7667, f: function () { kick(0.15); tone(440, 0.14, 'triangle', 0.07); } },
-      { t: 6.2333, f: function () { kick(0.15); tone(493.9, 0.14, 'triangle', 0.07); } },
-      { t: 6.7, f: function () { kick(0.15); tone(523.3, 0.14, 'triangle', 0.07); } },
-      { t: 7.1667, f: function () { kick(0.15); tone(587.3, 0.14, 'triangle', 0.07); } },
-      { t: 7.6333, f: function () { kick(0.15); tone(659.3, 0.16, 'triangle', 0.07); } },
-      // S4 定版
-      { t: 8.1, f: function () { kick(0.26); pad([261.6, 329.6, 392, 523.3], 1.5, 0.046); } },
-      { t: 8.2, f: function () { [784, 1046.5, 1318.5, 1568, 2093].forEach(function (f, i) { sparkle(f, i * 0.09, 0.03); }); } },
-      { t: 8.95, f: function () { [523.3, 659.3, 784].forEach(function (f, i) { tone(f, 0.45, 'sine', 0.035, { delay: i * 0.08 }); }); } }
-    ];
+    // ---- 谱面（D 大调；前 16.8s 为 80BPM 1 拍 0.75s，蒙太奇段提速到 100BPM 1 拍 0.6s）----
+    var SCORE = [];
+    function add(t, fn) { SCORE.push({ t: t, f: fn }); }
+    function chord(t, dur, notes, vol) { add(t, function (at) { pad(at, notes, dur, vol); }); }
+    function bassN(t, note, dur, vol) { add(t, function (at) { bass(at, note, dur, vol); }); }
+    function mel(t, note, dur, vol, kind) {
+      add(t, function (at) {
+        if (kind === 'bell') bell(at, note, vol);
+        else if (kind === 'lead') lead(at, note, dur, vol);
+        else pluck(at, note, dur, vol);
+      });
+    }
+    function dr(t, kind, vol) {
+      add(t, function (at) {
+        if (kind === 'k') kick(at, vol);
+        else if (kind === 's') snare(at, vol);
+        else if (kind === 'h') hat(at, vol);
+        else if (kind === 'o') hat(at, vol, true);
+        else if (kind === 'c') cymbal(at, vol, 1.5);
+      });
+    }
+    function riserAt(t, dur, vol, f0, f1) { add(t, function (at) { riser(at, dur, vol, f0, f1); }); }
+    function boomAt(t, vol) { add(t, function (at) { boom(at, vol); }); }
 
+    (function buildScore() {
+      // ===== S0 星跃隧道 0–3.0：氛围铺底 + 星光铃声 + 上升音效 =====
+      chord(0.02, 3.1, ['D3', 'A3', 'D4', 'F#4', 'E5'], 0.085);
+      bassN(0.04, 'D2', 2.7, 0.16);
+      boomAt(0.04, 0.26);
+      bell(0.62, 'D5', 0.032); bell(0.98, 'A5', 0.03); bell(1.34, 'F#5', 0.03);
+      bell(1.7, 'E5', 0.028); bell(2.04, 'A5', 0.03); bell(2.34, 'D6', 0.032);
+      pluck(1.34, 'F#4', 0.8, 0.034); pluck(2.04, 'A4', 0.8, 0.032);
+      riserAt(2.2, 0.85, 0.085, 420, 5200);
+
+      // ===== S1 标题揭幕 3.0–6.0：D → Bm，主题旋律第一次出现 =====
+      boomAt(3.0, 0.4); dr(3.0, 'k', 0.3); dr(3.0, 'c', 0.1);
+      chord(3.0, 1.55, ['D3', 'A3', 'D4', 'F#4', 'A4'], 0.1);
+      bassN(3.0, 'D2', 1.4, 0.2);
+      mel(3.0, 'F#5', 0.66, 0.085, 'lead'); mel(3.375, 'A5', 0.34, 0.07, 'lead'); mel(3.75, 'B5', 0.42, 0.08, 'lead'); mel(4.125, 'A5', 0.32, 0.065, 'lead');
+      bell(3.0, 'D6', 0.032); bell(3.375, 'A5', 0.024); bell(3.75, 'B5', 0.024);
+      dr(3.375, 'h', 0.03); dr(3.75, 'h', 0.03); dr(4.125, 'h', 0.03); dr(4.125, 's', 0.085);
+      chord(4.5, 1.55, ['B2', 'F#3', 'B3', 'D4', 'F#4'], 0.09);
+      bassN(4.5, 'B2', 1.4, 0.19);
+      dr(4.5, 'k', 0.24);
+      mel(4.5, 'F#5', 0.66, 0.085, 'lead'); mel(5.25, 'E5', 0.34, 0.07, 'lead'); mel(5.625, 'D5', 0.36, 0.072, 'lead');
+      bell(4.5, 'B5', 0.034); bell(5.25, 'D6', 0.028); bell(5.625, 'F#5', 0.024);
+      dr(4.875, 'h', 0.03); dr(5.25, 'h', 0.03); dr(5.625, 'h', 0.03); dr(5.625, 's', 0.1);
+      var arpD = ['D4', 'A4', 'F#4', 'A4', 'D5', 'A4', 'F#4', 'A4'], arpB = ['B3', 'F#4', 'D4', 'F#4', 'B4', 'F#4', 'D4', 'F#4'];
+      for (var i = 0; i < 8; i++) {
+        var tt = 3.375 + i * 0.375;
+        pluck(tt, tt < 4.5 ? arpD[i % 8] : arpB[(i + 3) % 8], 0.5, 0.03);
+      }
+
+      // ===== S2 七位跃迁者 6.0–12.0：G → D → A → Bm，旋律逐步上扬 =====
+      // 第一乐句 G → D
+      dr(6.0, 'k', 0.28); dr(6.0, 'c', 0.1);
+      chord(6.0, 1.55, ['G2', 'D3', 'G3', 'B3', 'D4'], 0.095);
+      bassN(6.0, 'G2', 1.4, 0.2);
+      mel(6.0, 'D5', 0.62, 0.082, 'lead'); mel(6.375, 'E5', 0.3, 0.066, 'lead'); mel(6.75, 'G5', 0.6, 0.085, 'lead'); mel(7.125, 'F#5', 0.3, 0.07, 'lead');
+      bell(6.0, 'G5', 0.03); bell(6.75, 'D6', 0.026);
+      chord(7.5, 1.55, ['D3', 'A3', 'D4', 'F#4', 'A4'], 0.095);
+      bassN(7.5, 'D2', 1.4, 0.2);
+      dr(7.5, 'k', 0.24);
+      mel(7.5, 'A5', 0.64, 0.088, 'lead'); mel(8.25, 'F#5', 0.4, 0.072, 'lead'); mel(8.625, 'D5', 0.4, 0.072, 'lead');
+      bell(7.5, 'D6', 0.032); bell(8.25, 'A5', 0.026);
+      var arpG = ['G3', 'B3', 'D4', 'B3', 'G4', 'B3', 'D4', 'B3'];
+      for (i = 0; i < 8; i++) {
+        tt = 6.0 + i * 0.375;
+        if (i % 2 === 1 || i === 0) {
+          pluck(tt, tt < 7.5 ? arpG[i % 8] : arpD[(i + 2) % 8], 0.44, 0.03);
+        }
+        if (i % 2 === 1) dr(tt, 'h', 0.028); else dr(tt, 'h', 0.02);
+      }
+      dr(6.75, 's', 0.1); dr(8.25, 's', 0.115);
+
+      // 第二乐句 A → Bm（加入更厚鼓组与上行十六分铃音）
+      dr(9.0, 'k', 0.3); dr(9.0, 'c', 0.12);
+      chord(9.0, 1.55, ['A2', 'E3', 'A3', 'C#4', 'E4'], 0.1);
+      bassN(9.0, 'A2', 1.4, 0.21);
+      mel(9.0, 'E5', 0.6, 0.085, 'lead'); mel(9.375, 'A5', 0.38, 0.075, 'lead'); mel(9.75, 'B5', 0.6, 0.09, 'lead'); mel(10.125, 'A5', 0.3, 0.07, 'lead');
+      bell(9.0, 'A5', 0.03); bell(9.75, 'E6', 0.03);
+      chord(10.5, 1.55, ['B2', 'F#3', 'B3', 'D4', 'F#4'], 0.1);
+      bassN(10.5, 'B2', 1.4, 0.21);
+      mel(10.5, 'B5', 0.58, 0.09, 'lead'); mel(10.875, 'F#5', 0.3, 0.07, 'lead'); mel(11.25, 'D5', 0.34, 0.07, 'lead'); mel(11.625, 'F#5', 0.32, 0.075, 'lead');
+      bell(10.5, 'B5', 0.032); bell(11.25, 'D6', 0.026);
+      var arpA = ['A3', 'E4', 'C#4', 'E4', 'A4', 'E4', 'C#4', 'E4'], arpBm = ['B3', 'F#4', 'D4', 'F#4', 'B4', 'F#4', 'D4', 'F#4'];
+      for (i = 0; i < 8; i++) {
+        tt = 9.0 + i * 0.375;
+        pluck(tt, tt < 10.5 ? arpA[i % 8] : arpBm[(i + 3) % 8], 0.44, 0.032);
+        dr(tt, 'h', i % 2 ? 0.034 : 0.024);
+        if (i % 2 === 1) dr(tt, 'k', 0.18);
+      }
+      dr(9.0, 'k', 0.28); dr(9.75, 's', 0.1); dr(10.5, 'k', 0.26); dr(10.875, 's', 0.11); dr(11.25, 'k', 0.24); dr(11.625, 's', 0.13);
+      // 军鼓滚奏 + 铃音上行 + 上升音效（推向 12.0 高潮）
+      dr(11.4375, 's', 0.055); dr(11.5313, 's', 0.07); dr(11.625, 's', 0.09); dr(11.7188, 's', 0.1);
+      bell(11.25, 'A5', 0.03); bell(11.4375, 'B5', 0.03); bell(11.625, 'C#6', 0.032); bell(11.8125, 'D6', 0.036);
+      riserAt(11.3, 0.68, 0.09, 460, 5600);
+
+      // ===== S3 六大玩法 12.0–16.8：100BPM（拍 0.6s），D → A → Bm → G → A → D，高潮主题 =====
+      dr(12.0, 'k', 0.3); dr(12.0, 'c', 0.13); boomAt(12.0, 0.22);
+      chord(12.0, 1.3, ['D2', 'A2', 'D3', 'F#3', 'A3', 'D4'], 0.1);
+      var chords3 = [
+        [12.0, 1.25, 'D2', ['D3', 'A3', 'D4', 'F#4']],
+        [13.2, 1.25, 'A2', ['A2', 'E3', 'A3', 'C#4']],
+        [14.4, 1.25, 'B2', ['B2', 'F#3', 'B3', 'D4']],
+        [15.6, 0.65, 'G2', ['G2', 'D3', 'G3', 'B3']],
+        [16.2, 0.65, 'A2', ['A2', 'E3', 'A3', 'C#4']]
+      ];
+      for (i = 0; i < chords3.length; i++) {
+        chord(chords3[i][0], chords3[i][1], chords3[i][3], 0.09);
+        // 每 0.3s 一个低音
+        for (var b = 0; b < Math.round((chords3[i][1] - 0.05) / 0.3); b++) bassN(chords3[i][0] + b * 0.3, chords3[i][2], 0.28, 0.2);
+      }
+      // 鼓组：100BPM
+      var beats3 = [12.0, 12.6, 13.2, 13.8, 14.4, 15.0, 15.6, 16.2];
+      for (i = 0; i < beats3.length; i++) {
+        var bt = beats3[i];
+        if (i !== 0) dr(bt, 'k', 0.27);
+        if (i % 2 === 1) { dr(bt, 's', 0.125); dr(bt, 'k', 0.16); }
+        dr(bt + 0.3, 'h', 0.036); dr(bt, 'h', 0.024);
+        dr(bt + 0.15, 'h', 0.018); dr(bt + 0.45, 'h', 0.018);
+      }
+      dr(14.4, 'c', 0.11); dr(16.2, 's', 0.1); dr(16.35, 's', 0.11); dr(16.5, 's', 0.12); dr(16.65, 's', 0.13);
+      // 十六分拨弦琶音
+      var arps3 = [
+        [12.0, ['D4', 'F#4', 'A4', 'D5', 'A4', 'F#4', 'A4', 'D5']],
+        [13.2, ['E4', 'A4', 'C#5', 'E5', 'C#5', 'A4', 'C#5', 'E5']],
+        [14.4, ['F#4', 'B4', 'D5', 'F#5', 'D5', 'B4', 'D5', 'F#5']],
+        [15.6, ['G4', 'B4', 'D5', 'G5']],
+        [16.2, ['A4', 'C#5', 'E5', 'A5']]
+      ];
+      for (i = 0; i < arps3.length; i++) {
+        var st3 = arps3[i][0], pat = arps3[i][1], cnt = i < 3 ? 8 : 4;
+        for (b = 0; b < cnt; b++) pluck(st3 + b * 0.15, pat[b % pat.length], 0.26, 0.026, 5.2);
+      }
+      // 主题旋律（lead + 八度铃音）
+      var lead3 = [
+        [12.0, 'F#5', 0.45, 0.088], [12.3, 'A5', 0.28, 0.072], [12.6, 'D6', 0.52, 0.09], [12.9, 'A5', 0.27, 0.07],
+        [13.2, 'E5', 0.45, 0.086], [13.5, 'A5', 0.28, 0.074], [13.8, 'C#6', 0.52, 0.09], [14.1, 'A5', 0.27, 0.07],
+        [14.4, 'B5', 0.45, 0.088], [14.7, 'D6', 0.28, 0.076], [15.0, 'F#5', 0.48, 0.088], [15.3, 'D5', 0.26, 0.07],
+        [15.6, 'G5', 0.28, 0.084], [15.9, 'B5', 0.28, 0.08], [16.2, 'E5', 0.26, 0.078], [16.38, 'A5', 0.24, 0.08], [16.56, 'C#6', 0.28, 0.086]
+      ];
+      for (i = 0; i < lead3.length; i++) mel(lead3[i][0], lead3[i][1], lead3[i][2], lead3[i][3], 'lead');
+      bell(12.0, 'D6', 0.034); bell(12.6, 'D6', 0.028); bell(13.2, 'A5', 0.026); bell(13.8, 'C#6', 0.03);
+      bell(14.4, 'B5', 0.03); bell(15.0, 'F#5', 0.028); bell(15.6, 'G5', 0.028); bell(16.2, 'A5', 0.03); bell(16.56, 'C#6', 0.034);
+
+      // ===== S4 定版 16.8–19.8：D 大调全奏收束 =====
+      boomAt(16.8, 0.44); dr(16.8, 'k', 0.32); dr(16.8, 'c', 0.14);
+      chord(16.8, 2.95, ['D2', 'A2', 'D3', 'F#3', 'A3', 'D4', 'F#4'], 0.115);
+      bassN(16.8, 'D2', 2.5, 0.22);
+      mel(16.8, 'F#5', 0.72, 0.092, 'lead'); mel(17.4, 'A5', 0.55, 0.086, 'lead'); mel(18.0, 'D6', 1.6, 0.096, 'lead');
+      bell(16.8, 'D6', 0.036); bell(17.1, 'A5', 0.026); bell(17.4, 'F#5', 0.028); bell(17.7, 'A5', 0.028);
+      bell(18.0, 'D6', 0.04); bell(18.3, 'A5', 0.028); bell(18.6, 'F#5', 0.026); bell(18.9, 'D5', 0.024); bell(19.2, 'A5', 0.024);
+      dr(17.55, 'k', 0.15); dr(18.0, 'k', 0.2); dr(18.0, 's', 0.08);
+      SCORE.sort(function (a, b) { return a.t - b.t; });
+    })();
+
+    function unlock() {
+      ensure();
+      if (!ac) return;
+      try {
+        if (ac.state !== 'running') {
+          var p = ac.resume();
+          startAt = null;
+          if (p && p.then) p.then(function () { startAt = null; }).catch(function () { });
+        }
+      } catch (e) { }
+    }
     return {
       start: function () { ensure(); },
       unlock: unlock,
       tick: function (t) {
+        if (stopped) return;
         if (!ac) { ensure(); if (!ac) return; }
-        if (ac.state !== 'running') return;               // 未获手势解锁前不消耗事件（解锁后可补发 0.35s 内的）
-        while (ei < evs.length) {
-          if (t < evs[ei].t - 0.02) break;
-          var e = evs[ei++];
-          if (t - e.t < 0.35) { try { e.f(); } catch (err) { } }
+        if (ac.state !== 'running') return;
+        if (startAt === null) {
+          startAt = ac.currentTime - t + 0.04;
+          noteIdx = 0;
+          while (noteIdx < SCORE.length && SCORE[noteIdx].t < t - 0.06) noteIdx++;
+        }
+        var horizon = (ac.currentTime - startAt) + 0.4;
+        while (noteIdx < SCORE.length && SCORE[noteIdx].t <= horizon) {
+          var ev = SCORE[noteIdx++];
+          var at = startAt + ev.t;
+          if (at < ac.currentTime - 0.04) continue;
+          try { ev.f(Math.max(at, ac.currentTime + 0.008)); scheduled++; } catch (e) { }
         }
       },
-      stop: function () {
+      press: function () {           // 音乐按钮：未播放→解锁；播放中→静音/取消静音
+        ensure();
         if (!ac) return;
+        if (ac.state !== 'running') { unlock(); return; }
+        muted = !muted;
+        try { master.gain.setTargetAtTime(muted ? 0.0001 : MASTER_VOL, ac.currentTime, 0.08); } catch (e) { }
+      },
+      state: function () {
+        return { ctx: !!ac, on: !!(ac && ac.state === 'running'), muted: muted, notes: scheduled, stopped: stopped };
+      },
+      stop: function () {
+        if (!ac || stopped) { stopped = true; return; }
+        stopped = true;
         try {
-          for (var i = 0; i < 4; i++) evs.push({ t: -1, f: function () { } }); // noop
-          if (master) master.gain.setTargetAtTime(0.0001, ac.currentTime, 0.12);
-          var a = ac; setTimeout(function () { try { a.suspend(); } catch (e) { } }, 380);
+          if (master) { master.gain.cancelScheduledValues(ac.currentTime); master.gain.setTargetAtTime(0.0001, ac.currentTime, 0.14); }
+          var a = ac;
+          setTimeout(function () { try { a.suspend(); } catch (e) { } }, 520);
         } catch (e) { }
       }
     };
   })();
 
   // ---------------- 5. DOM 与布局 ----------------
-  var root = null, cv = null, ctx = null, skipBtn = null, bootVeil = null, bootTxt = null;
+  var root = null, cv = null, ctx = null, skipBtn = null, soundBtn = null, bootVeil = null, bootTxt = null;
   var dpr = 1, vw = 0, vh = 0, sc = 1, portrait = false;
   var dprScale = 1, perfEma = 16, lastPerfAdj = 0;     // 动态分辨率：低端机掉帧时自动降 dpr
+  var aw3 = 0, ah3 = 0, offX3 = 0, offY3 = 0;         // 3D 画幅（横屏逻辑像素）与 2D 画框偏移
   var IMG = CHARS.map(function () { return null; });
   var imgsOk = false;
 
@@ -298,13 +625,24 @@
       'font-family:' + FONT + ';-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent;',
       'opacity:1;transition:opacity .6s ease}',
       '#skyIntro.si-out{opacity:0;pointer-events:none}',
-      '#skyIntro canvas{position:absolute;inset:0;width:100%;height:100%;display:block}',
+      '#skyIntro canvas{position:absolute;left:0;top:0;display:block}',
+      '#skyIntro #skyIntroGL{z-index:0;background:#04070f;width:100%;height:100%}',
+      '#skyIntro #skyIntroCanvas{z-index:1;width:100%;height:100%}',
       '#skyIntro .si-skip{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));',
       'padding:9px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.26);background:rgba(8,12,28,.5);',
       'color:rgba(255,246,220,.88);font-weight:600;font-size:13px;letter-spacing:.16em;font-family:inherit;cursor:pointer;',
       'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:3;transition:border-color .25s,background .25s,color .25s,opacity .3s}',
       '#skyIntro .si-skip:hover{border-color:#FFD34E;color:#FFE9A6;background:rgba(42,32,12,.62)}',
       '#skyIntro .si-skip:active{transform:scale(.96)}',
+      '#skyIntro .si-sound{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 46px);',
+      'padding:8px 16px;border-radius:999px;border:1px solid rgba(255,211,78,.4);background:rgba(20,15,6,.55);',
+      'color:#FFE6A6;font-weight:600;font-size:12.5px;letter-spacing:.12em;font-family:inherit;cursor:pointer;',
+      'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:3;transition:border-color .25s,background .25s,color .25s,opacity .25s,transform .2s}',
+      '#skyIntro .si-sound:hover{border-color:#FFD34E;background:rgba(60,44,14,.72)}',
+      '#skyIntro .si-sound:active{transform:scale(.96)}',
+      '#skyIntro .si-sound.off{opacity:.66}',
+      '#skyIntro .si-sound.hint{animation:siPulse 1.35s ease-in-out infinite}',
+      '@keyframes siPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,211,78,0);border-color:rgba(255,211,78,.4)}50%{box-shadow:0 0 0 7px rgba(255,211,78,.13);border-color:rgba(255,230,160,.95)}}',
       '#skyIntro .si-boot{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:26px;',
       'background:radial-gradient(ellipse at 50% 46%,#0e1738 0%,#060a18 55%,#03060d 100%);z-index:4;cursor:default}',
       '#skyIntro .si-boot.on{display:flex}',
@@ -321,11 +659,30 @@
     root = document.createElement('div'); root.id = 'skyIntro';
     cv = document.createElement('canvas'); cv.id = 'skyIntroCanvas';
     skipBtn = document.createElement('button'); skipBtn.className = 'si-skip'; skipBtn.type = 'button'; skipBtn.textContent = '跳过 ›';
+    soundBtn = document.createElement('button'); soundBtn.className = 'si-sound'; soundBtn.type = 'button'; soundBtn.textContent = '♪ 开启音乐';
+    soundBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    soundBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); audio.press(); updateSoundUI(); });
     bootVeil = document.createElement('div'); bootVeil.className = 'si-boot';
     bootVeil.innerHTML = '<div class="si-ring"><i></i></div><div class="si-boot-t">正在点亮星空</div><div class="si-boot-s">SKY-HOP · 拾星跃迁</div>';
-    root.appendChild(cv); root.appendChild(skipBtn); root.appendChild(bootVeil);
+    root.appendChild(cv); root.appendChild(skipBtn); root.appendChild(soundBtn); root.appendChild(bootVeil);
     document.body.appendChild(root);
-    ctx = cv.getContext('2d', { alpha: false });
+    ctx = cv.getContext('2d', { alpha: true });
+  }
+
+  var lastSndKey = '';
+  function updateSoundUI() {
+    if (!soundBtn) return;
+    var st = audio.state();
+    var txt, hint = '';
+    if (!st.on) { txt = '♪ 开启音乐'; hint = ' hint'; }
+    else if (st.muted) { txt = '♪ 已静音'; hint = ' off'; }
+    else txt = '♪ 音乐';
+    var key = txt + hint;
+    if (key !== lastSndKey) {
+      lastSndKey = key;
+      soundBtn.textContent = txt;
+      soundBtn.className = 'si-sound' + hint;
+    }
   }
 
   function layout() {
@@ -341,10 +698,13 @@
     portrait = MOBILE && vh > vw;                       // 竖屏手机：画面横放 90°（与主游戏一致）
     var aw = portrait ? vh : vw, ah = portrait ? vw : vh;
     sc = Math.min(aw / W, ah / H);
+    aw3 = aw; ah3 = ah; offX3 = (aw - W * sc) / 2; offY3 = (ah - H * sc) / 2;
+    if (glOK && renderer && glCv) layoutGL(aw, ah);
   }
   function applyFrame() {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#03060d'; ctx.fillRect(0, 0, cv.width, cv.height);
+    if (glOK) ctx.clearRect(0, 0, cv.width, cv.height);
+    else { ctx.fillStyle = '#03060d'; ctx.fillRect(0, 0, cv.width, cv.height); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (portrait) { ctx.translate(vw / 2, vh / 2); ctx.rotate(Math.PI / 2); ctx.translate(-vh / 2, -vw / 2); }
     var aw = portrait ? vh : vw, ah = portrait ? vw : vh;
@@ -352,7 +712,340 @@
     ctx.scale(sc, sc);
   }
 
+  // ---------------- 5.5 3D 舞台（three.js，和 2D 叠加层结合；WebGL 不可用时自动回退纯 2D） ----------------
+  var glOK = false, glCv = null, renderer = null, scene3 = null, camera3 = null;
+  var G3 = {};
+  var _ndc = null;
+  var _texCache = {};
+
+  function glowTexture(c0, c1) {
+    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,255,255,.98)'); g.addColorStop(0.2, c0); g.addColorStop(0.52, c1); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    var t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t;
+  }
+  function starTexture() {
+    if (_texCache.star) return _texCache.star;
+    var c = document.createElement('canvas'); c.width = c.height = 64;
+    var x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.75)'); g.addColorStop(0.55, 'rgba(190,210,255,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    _texCache.star = new THREE.CanvasTexture(c); _texCache.star.needsUpdate = true; return _texCache.star;
+  }
+
+  function buildStarsGL() {
+    var n = 1400, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), r = mulberry32(9001), i;
+    for (i = 0; i < n; i++) {
+      pos[i * 3] = (r() - 0.5) * 62; pos[i * 3 + 1] = (r() - 0.5) * 34; pos[i * 3 + 2] = -48 + r() * 56;
+      var warm = r() < 0.28, b = 0.5 + r() * 0.5;
+      col[i * 3] = warm ? 1 : b * 0.76; col[i * 3 + 1] = warm ? b * 0.86 : b * 0.86; col[i * 3 + 2] = warm ? b * 0.6 : 1;
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    G3.stars = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.3, map: starTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.95, sizeAttenuation: true }));
+    scene3.add(G3.stars);
+    var m = 220, p2 = new Float32Array(m * 3);
+    for (i = 0; i < m; i++) { p2[i * 3] = (r() - 0.5) * 28; p2[i * 3 + 1] = (r() - 0.5) * 15; p2[i * 3 + 2] = -9 + r() * 13; }
+    var g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.BufferAttribute(p2, 3));
+    G3.dust = new THREE.Points(g2, new THREE.PointsMaterial({ size: 0.5, map: starTexture(), color: 0xbfd0ff, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+    scene3.add(G3.dust);
+  }
+
+  function buildNebulaGL() {
+    G3.nodes = new THREE.Group(); scene3.add(G3.nodes);
+    var defs = [
+      { x: -10, y: 4.0, z: -26, s: 30, c0: 'rgba(120,100,255,.5)', c1: 'rgba(70,60,190,.16)', ph: 0.2 },
+      { x: 11, y: 2.6, z: -30, s: 34, c0: 'rgba(255,150,80,.46)', c1: 'rgba(180,90,70,.14)', ph: 1.7 },
+      { x: 1, y: 7, z: -34, s: 27, c0: 'rgba(90,150,255,.4)', c1: 'rgba(50,90,200,.12)', ph: 3.1 },
+      { x: -5, y: -6.5, z: -20, s: 21, c0: 'rgba(255,120,170,.3)', c1: 'rgba(150,70,140,.1)', ph: 4.4 }
+    ];
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i];
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(d.c0, d.c1), transparent: true, opacity: 0.78, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      sp.position.set(d.x, d.y, d.z); sp.scale.set(d.s, d.s * 0.8, 1);
+      sp.userData = { bx: d.x, ph: d.ph }; G3.nodes.add(sp);
+    }
+  }
+
+  function buildWarpGL() {
+    var n = 360, pos = new Float32Array(n * 6), col = new Float32Array(n * 6), r = mulberry32(20261), i;
+    G3.warpData = [];
+    for (i = 0; i < n; i++) {
+      var a = r() * Math.PI * 2, rad = 0.55 + Math.pow(r(), 0.72) * 3.7, z0 = r() * 40, sp = 9 + r() * 15, len = 0.3 + r() * 1.2, big = r() < 0.16, warm = r() < 0.3;
+      G3.warpData.push({ a: a, rad: rad, z0: z0, sp: sp, len: len, big: big });
+      var cr = warm ? 1 : 0.7, cg = warm ? 0.85 : 0.8, cb = warm ? 0.6 : 1;
+      for (var k = 0; k < 2; k++) { var j = (i * 2 + k) * 3; col[j] = cr; col[j + 1] = cg; col[j + 2] = cb; }
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    G3.warp = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    G3.warp.frustumCulled = false;
+    scene3.add(G3.warp);
+    G3.core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,236,170,.96)', 'rgba(255,170,70,.38)'), transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    G3.core.position.set(0, 0, -22); G3.core.scale.set(16, 16, 1); scene3.add(G3.core);
+  }
+  function updateWarpGL(t, p) {
+    var d = G3.warpData, arr = G3.warp.geometry.attributes.position.array, n = d.length;
+    for (var i = 0; i < n; i++) {
+      var q = d[i];
+      var z = ((q.z0 + t * q.sp) % 40) - 30;            // -30..10，沿 +z 冲向镜头
+      var len = q.len * (0.5 + 1.5 * p);
+      var x = Math.cos(q.a) * q.rad, y = Math.sin(q.a) * q.rad, j = i * 6;
+      arr[j] = x; arr[j + 1] = y; arr[j + 2] = z;
+      arr[j + 3] = x; arr[j + 4] = y; arr[j + 5] = Math.min(9, z + len);
+    }
+    G3.warp.geometry.attributes.position.needsUpdate = true;
+    G3.warp.rotation.z = t * 0.2;
+    G3.warp.material.opacity = 0.45 + 0.45 * p;
+    var k = 1 + 0.1 * Math.sin(t * 3.1);
+    G3.core.scale.set(15 * k, 15 * k, 1);
+    G3.core.material.opacity = 0.7 + 0.3 * p;
+  }
+
+  function buildIslesGL() {
+    G3.isles = new THREE.Group(); scene3.add(G3.isles);
+    var rockMat = new THREE.MeshLambertMaterial({ color: 0x16203c });
+    var grassMat = new THREE.MeshLambertMaterial({ color: 0x1f6a5c });
+    var treeMat = new THREE.MeshLambertMaterial({ color: 0x0b1a30 });
+    var defs = [
+      { x: -5.4, y: -1.3, z: -3.2, s: 1.15, ph: 0.3 },
+      { x: 5.6, y: -1.0, z: -4.0, s: 1.3, ph: 1.4 },
+      { x: 3.3, y: -2.1, z: -7.5, s: 1.15, ph: 2.6 },
+      { x: -3.1, y: -2.2, z: -8.0, s: 1.1, ph: 3.7 }
+    ];
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i], g = new THREE.Group();
+      var top = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.0, 0.2, 9), grassMat); top.position.y = 0.08;
+      var rock = new THREE.Mesh(new THREE.ConeGeometry(1.02, 1.5, 8, 1), rockMat); rock.rotation.x = Math.PI; rock.position.y = -0.72;
+      g.add(top); g.add(rock);
+      for (var k = 0; k < 4; k++) {
+        var tr = new THREE.Mesh(new THREE.ConeGeometry(0.14 + (k === 1 ? 0.05 : 0), 0.55 + (k === 1 ? 0.3 : 0), 5), treeMat);
+        var ta = -0.9 + k * 0.6;
+        tr.position.set(Math.cos(ta) * 0.62, 0.42 + (k === 1 ? 0.16 : 0), Math.sin(ta) * 0.4);
+        g.add(tr);
+      }
+      g.position.set(d.x, d.y, d.z); g.scale.setScalar(d.s);
+      g.userData = { y: d.y, ph: d.ph };
+      G3.isles.add(g);
+    }
+  }
+
+  function buildTitleGL() {
+    G3.titleRing = new THREE.Group(); scene3.add(G3.titleRing);
+    var t1 = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.03, 8, 110), new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false }));
+    var t2 = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.014, 8, 110), new THREE.MeshBasicMaterial({ color: 0x9ab8ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+    var t3 = new THREE.Mesh(new THREE.TorusGeometry(2.18, 0.012, 6, 90), new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false }));
+    G3.titleRing.add(t1); G3.titleRing.add(t2); G3.titleRing.add(t3);
+    G3.titleRing.position.set(0, 0.92, -1.4); G3.titleRing.rotation.x = 1.12; G3.titleRing.rotation.z = -0.16;
+    G3.titleGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,206,110,.5)', 'rgba(255,150,60,.15)'), transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    G3.titleGlow.position.set(0, 0.92, -2.2); G3.titleGlow.scale.set(9, 6, 1); scene3.add(G3.titleGlow);
+  }
+
+  function buildCastGL() {
+    G3.cast = new THREE.Group(); scene3.add(G3.cast);
+    G3.chars = [];
+    var geo = new THREE.PlaneGeometry(1.56, 1.95);
+    for (var i = 0; i < CHARS.length; i++) {
+      var mat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, alphaTest: 0.02 });
+      var mesh = new THREE.Mesh(geo, mat); mesh.visible = false; G3.cast.add(mesh);
+      var col = CHARS[i].color;
+      var gs = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(rgba(col, 0.8), rgba(col, 0.2)), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      gs.scale.set(2.3, 1.9, 1); gs.visible = false; G3.cast.add(gs);
+      G3.chars.push({ mesh: mesh, glow: gs, tex: null, feet: { x: 0, y: -1, z: 0 } });
+    }
+    G3.castRing = new THREE.Group(); scene3.add(G3.castRing);
+    var r1 = new THREE.Mesh(new THREE.TorusGeometry(5.0, 0.028, 6, 130), new THREE.MeshBasicMaterial({ color: 0x9db4ff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
+    var r2 = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.02, 6, 110), new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+    r1.rotation.x = Math.PI / 2; r2.rotation.x = Math.PI / 2; G3.castRing.add(r1); G3.castRing.add(r2);
+    G3.castRing.position.y = -1.05;
+    var cr = mulberry32(6161), cgeo = new THREE.OctahedronGeometry(0.11, 0), cols = [0xffd98a, 0x9db4ff, 0xff9fc0, 0x8ff0d8];
+    G3.crystals = [];
+    for (var k = 0; k < 16; k++) {
+      var cm = new THREE.MeshBasicMaterial({ color: cols[k % 4], transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false });
+      var c = new THREE.Mesh(cgeo, cm);
+      var ang = cr() * 6.28, rad = 2.4 + cr() * 3.2;
+      c.position.set(Math.cos(ang) * rad, -0.4 + cr() * 2.6, -1 - cr() * 2.6);
+      c.userData = { ang: ang, rad: rad, y0: c.position.y, ph: cr() * 6.28, sp: 0.5 + cr() * 0.9, s: 0.6 + cr() * 1.3 };
+      c.scale.setScalar(c.userData.s); G3.cast.add(c); G3.crystals.push(c);
+    }
+  }
+
+  function initGL() {
+    if (!window.THREE) return false;
+    try {
+      glCv = document.createElement('canvas'); glCv.id = 'skyIntroGL';
+      root.insertBefore(glCv, cv);
+      renderer = new THREE.WebGLRenderer({ canvas: glCv, antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+      renderer.setClearColor(0x04070f, 1);
+      if ('outputEncoding' in renderer && THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+      scene3 = new THREE.Scene();
+      scene3.fog = new THREE.FogExp2(0x070c20, 0.024);
+      camera3 = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 140);
+      scene3.add(new THREE.HemisphereLight(0xa9c2ff, 0x1a1030, 1.2));
+      var dl = new THREE.DirectionalLight(0xffdfae, 0.85); dl.position.set(5, 7, 8); scene3.add(dl);
+      _ndc = new THREE.Vector3();
+      buildStarsGL(); buildNebulaGL(); buildWarpGL(); buildIslesGL(); buildTitleGL(); buildCastGL();
+      glOK = true;
+    } catch (e) {
+      if (window.console) console.warn('[SkyIntro] WebGL 3D 舞台不可用，回退 2D：', e && e.message);
+      glOK = false;
+      try { if (renderer) renderer.dispose(); } catch (x) { }
+      renderer = null; scene3 = null; camera3 = null;
+      if (glCv && glCv.parentNode) glCv.parentNode.removeChild(glCv); glCv = null;
+    }
+    return glOK;
+  }
+
+  function layoutGL(aw, ah) {
+    try {
+      var pr = Math.min(dpr, 1.35), maxPx = 2400 * 1350, gp = aw * ah * pr * pr;
+      if (gp > maxPx) pr *= Math.sqrt(maxPx / gp);
+      pr = Math.max(0.6, pr);
+      renderer.setPixelRatio(pr);
+      renderer.setSize(aw, ah, false);
+      glCv.style.width = aw + 'px'; glCv.style.height = ah + 'px';
+      if (portrait) {
+        glCv.style.left = ((vw - aw) / 2) + 'px'; glCv.style.top = ((vh - ah) / 2) + 'px';
+        glCv.style.transform = 'rotate(90deg)';
+      } else {
+        glCv.style.left = '0px'; glCv.style.top = '0px'; glCv.style.transform = '';
+      }
+      camera3.aspect = aw / ah; camera3.updateProjectionMatrix();
+    } catch (e) { }
+  }
+
+  function disposeGL() {
+    glOK = false;
+    if (!renderer) { scene3 = null; camera3 = null; return; }
+    try { renderer.dispose(); } catch (e) { }
+    // 不强制 loseContext：真实浏览器里主游戏随后就会新建自己的 WebGL 上下文，
+    // 这里只释放显存与 DOM（上下文随 canvas 回收），避免部分环境重新建上下文变慢。
+    renderer = null; scene3 = null; camera3 = null; G3 = {};
+    if (glCv && glCv.parentNode) glCv.parentNode.removeChild(glCv);
+    glCv = null;
+  }
+
+  function projectGL(x, y, z) {
+    if (!glOK || !camera3 || !_ndc) return null;
+    _ndc.set(x, y, z).project(camera3);
+    var px = (_ndc.x * 0.5 + 0.5) * aw3, py = (0.5 - _ndc.y * 0.5) * ah3;
+    return { x: (px - offX3) / sc, y: (py - offY3) / sc };
+  }
+
+  function updateCastGL(t, isFinale) {
+    var baseY = isFinale ? -3.85 : -1.05;
+    var spacing = isFinale ? 1.4 : 1.42;
+    var arcZ = isFinale ? 0.16 : 0.24;
+    var camQ = camera3.quaternion;
+    for (var d = 0; d < CAST_DRAW.length; d++) {
+      var i = CAST_DRAW[d], C = G3.chars[i], dist = Math.abs(i - 3);
+      var delayIdx = CAST_DELAY.indexOf(i);
+      var start = isFinale ? (T.finale + 0.18 + i * 0.075) : (T.cast + 0.2 + delayIdx * 0.42);
+      var dur = isFinale ? 0.8 : 0.9;
+      var pi = sat((t - start) / dur);
+      var m = C.mesh, gs = C.glow;
+      if (pi <= 0) { m.visible = false; gs.visible = false; continue; }
+      m.visible = true; gs.visible = true;
+      var ei = ease.outBack(pi, 1.5);
+      var pop = sat(pi * 2.2);
+      var x = (i - 3) * spacing, z = -dist * arcZ;
+      var bob = Math.sin(t * 1.8 + i * 0.9) * 0.045;
+      var h = 1.95 * (isFinale ? 0.94 : (0.95 + 0.05 * (1 - dist / 3)));
+      var y = baseY + bob + (1 - ei) * -0.5 + h / 2;
+      m.position.set(x, y, z);
+      m.quaternion.copy(camQ);
+      m.rotateZ((1 - ei) * (i < 3 ? -0.1 : 0.1));
+      var sc = (isFinale ? 0.94 : 1) * (0.55 + 0.45 * ei);
+      m.scale.set(sc, sc, 1);
+      m.material.opacity = pop;
+      gs.position.set(x, baseY + 0.12, z + 0.05);
+      gs.material.opacity = pop * (0.5 + 0.18 * Math.sin(t * 2.2 + i));
+      gs.scale.set(2.3 * sc, 1.8 * sc, 1);
+      C.feet.x = x; C.feet.y = baseY + (isFinale ? 0.06 : 0.0); C.feet.z = z + 0.08;
+    }
+    for (var k = 0; k < G3.crystals.length; k++) {
+      var c = G3.crystals[k], u = c.userData;
+      var a = u.ang + t * 0.12 * u.sp;
+      c.position.set(Math.cos(a) * u.rad, (isFinale ? u.y0 - 1.6 : u.y0) + Math.sin(t * u.sp + u.ph) * 0.45, -1.2 - Math.sin(a) * 1.4);
+      c.rotation.y = t * 0.6 * u.sp; c.rotation.x = t * 0.4;
+      c.material.opacity = isFinale ? 0.28 : 0.32 + 0.28 * (0.5 + 0.5 * Math.sin(t * 1.7 + u.ph));
+    }
+    G3.castRing.position.y = isFinale ? -3.9 : -1.05;
+    G3.castRing.rotation.y = t * 0.14;
+    var rs = isFinale ? sat((t - T.finale) / 1.0) : sat((t - T.cast) / 1.2);
+    G3.castRing.scale.setScalar(isFinale ? (0.72 + 0.12 * ease.outCubic(rs)) : (0.62 + 0.38 * ease.outCubic(rs)));
+    G3.castRing.children[0].material.opacity = 0.34 * rs * (isFinale ? 0.6 : 1);
+    G3.castRing.children[1].material.opacity = 0.3 * rs * (isFinale ? 0.6 : 1);
+  }
+
+  function renderGL(t) {
+    if (!glOK || !renderer || !scene3) return;
+    var shot = t < T.title ? 0 : t < T.cast ? 1 : t < T.modes ? 2 : t < T.finale ? 3 : 4;
+    if (shot === 3) return;                 // S3 由满屏 2D 蒙太奇覆盖，跳过 3D 渲染省性能
+    var i, p, lt;
+    G3.stars.rotation.y = t * 0.012; G3.stars.rotation.z = t * 0.004;
+    G3.dust.position.y = Math.sin(t * 0.18) * 0.3;
+    for (i = 0; i < G3.nodes.children.length; i++) {
+      var n = G3.nodes.children[i]; n.position.x = n.userData.bx + Math.sin(t * 0.08 + n.userData.ph) * 0.8;
+    }
+    G3.warp.visible = false; G3.core.visible = false;
+    G3.isles.visible = false; G3.titleRing.visible = false; G3.titleGlow.visible = false;
+    G3.cast.visible = false; G3.castRing.visible = false;
+    G3.titleRing.position.y = 0.92; G3.titleGlow.position.y = 0.92;
+
+    if (shot === 0) {
+      G3.warp.visible = true; G3.core.visible = true;
+      p = sat(t / T.title);
+      updateWarpGL(t, p);
+      var k0 = ease.inOutCubic(sat(t / 2.6));
+      camera3.position.set(Math.sin(t * 0.5) * 0.22, Math.cos(t * 0.4) * 0.16, 3.8 - 1.5 * k0);
+      camera3.lookAt(0, 0, -12);
+    } else if (shot === 1) {
+      lt = t - T.title; p = sat(lt / (T.cast - T.title));
+      G3.isles.visible = true; G3.titleRing.visible = true; G3.titleGlow.visible = true;
+      var rk = ease.outCubic(sat(lt / 1.5));
+      G3.titleRing.rotation.z = -0.16 + lt * 0.16;
+      G3.titleRing.scale.setScalar(0.55 + 0.45 * rk);
+      G3.titleRing.children[0].rotation.z = lt * 0.22;
+      G3.titleGlow.material.opacity = 0.55 * sat(lt / 0.8);
+      camera3.position.set(Math.sin(lt * 0.3) * 0.35, 0.35 + Math.sin(lt * 0.42) * 0.05, 8.6 - 0.45 * ease.outCubic(p));
+      camera3.lookAt(0, 0.3, 0);
+    } else if (shot === 2) {
+      lt = t - T.cast;
+      G3.cast.visible = true; G3.castRing.visible = true; G3.isles.visible = true;
+      var push = ease.inOutCubic(sat(lt / 5.2));
+      camera3.position.set(Math.sin(lt * 0.42) * 0.55, 0.52 + Math.sin(lt * 0.55) * 0.07, 9.15 - 1.0 * push);
+      camera3.lookAt(0, 0.30, -0.2);
+      camera3.updateMatrixWorld();
+      updateCastGL(t, false);
+    } else {
+      lt = t - T.finale; p = sat(lt / (T.end - T.finale));
+      G3.cast.visible = true; G3.castRing.visible = true; G3.isles.visible = true; G3.titleRing.visible = true; G3.titleGlow.visible = true;
+      G3.titleRing.position.y = 1.85; G3.titleGlow.position.y = 1.85;
+      var rk2 = ease.outCubic(sat(lt / 1.3));
+      G3.titleRing.rotation.z = -0.16 + lt * 0.13;
+      G3.titleRing.scale.setScalar(0.6 + 0.4 * rk2);
+      G3.titleGlow.material.opacity = 0.5 * sat(lt / 1.0);
+      camera3.position.set(Math.sin(lt * 0.3) * 0.3, 0.72 + Math.sin(lt * 0.5) * 0.04, 9.75 - 0.4 * p);
+      camera3.lookAt(0, 0.42, 0);
+      camera3.updateMatrixWorld();
+      updateCastGL(t, true);
+    }
+    if (G3.isles.visible) {
+      for (i = 0; i < G3.isles.children.length; i++) {
+        var is3 = G3.isles.children[i], u = is3.userData;
+        is3.position.y = u.y + Math.sin(t * 0.5 + u.ph) * 0.12;
+      }
+    }
+    camera3.updateMatrixWorld();
+    renderer.render(scene3, camera3);
+  }
+
   // ---------------- 6. 公共绘制块 ----------------
+
   function fillRadial(x, y, r, stops, x0, y0, r0) {
     // 只填充渐变的外接方框（旧版整屏 fillRect，5~6 层叠加时软件光栅化很吃 pixel）
     var g = ctx.createRadialGradient(x0 === undefined ? x : x0, y0 === undefined ? y : y0, r0 || 0, x, y, r);
@@ -529,7 +1222,8 @@
   }
 
   // ---------------- 7. S0 星跃隧道 ----------------
-  function drawTunnel(t, p) {
+  function drawTunnel2D(t, p) {
+    // 纯 2D 回退（WebGL 不可用时）
     // 背景
     ctx.fillStyle = '#03050d'; ctx.fillRect(0, 0, W, H);
     var pulse = 0.5 + 0.5 * Math.sin(p * Math.PI);
@@ -582,10 +1276,10 @@
     drawVignette(1);
     // 字幕（打字机）
     var line = '星雨坠落的夜晚，群星在等待一位跃迁者。';
-    var n = Math.floor(sat((t - 0.34) / 0.95) * line.length + 0.001);
+    var n = Math.floor(sat((t - 0.62) / 1.75) * line.length + 0.001);
     if (n > 0) {
       var sub = line.slice(0, n);
-      var a = sat((t - 0.3) / 0.3) * sat((1.5 - t) / 0.22);
+      var a = sat((t - 0.5) / 0.45) * sat((T.title - 0.12 - t) / 0.4);
       ctx.save();
       ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = '500 21px ' + FONT;
@@ -596,26 +1290,66 @@
       ctx.restore();
     }
     // 白闪（本镜末尾）
-    if (t > 1.34) {
-      var wf = sat((t - 1.34) / 0.2);
+    if (t > T.title - 0.42) {
+      var wf = sat((t - (T.title - 0.42)) / 0.42);
       fillRadial(480, 270, 700, [[0, 'rgba(255,252,238,' + (wf * 0.95) + ')'], [0.5, 'rgba(255,240,200,' + (wf * 0.75) + ')'], [1, 'rgba(255,220,160,' + (wf * 0.35) + ')']]);
       ctx.fillStyle = 'rgba(255,251,236,' + (wf * 0.9) + ')'; ctx.fillRect(0, 0, W, H);
     }
   }
 
+
+  // 2D 叠加层（3D 舞台之上）：光束、字幕、白闪
+  function drawTunnel(t, p) {
+    if (!glOK) { drawTunnel2D(t, p); return; }
+    if (t < 0.45) { ctx.fillStyle = 'rgba(3,6,13,' + (1 - t / 0.45) + ')'; ctx.fillRect(0, 0, W, H); }
+    ctx.save();
+    ctx.translate(480, 270);
+    for (var i = 0; i < 14; i++) {
+      var a = i * 0.4488 + t * 0.16, r0 = 90 + 40 * Math.sin(t * 2 + i), r1 = 740;
+      ctx.globalAlpha = 0.04 + 0.07 * p * (0.6 + 0.4 * Math.sin(i * 1.7 + t * 3));
+      ctx.strokeStyle = i % 3 ? '#FFE6B0' : '#AFC6FF'; ctx.lineWidth = 1.5 + (i % 4);
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); ctx.stroke();
+    }
+    ctx.restore(); ctx.globalAlpha = 1;
+    drawVignette(1);
+    // 字幕（打字机，放慢）
+    var line = '星雨坠落的夜晚，群星在等待一位跃迁者。';
+    var n = Math.floor(sat((t - 0.62) / 1.75) * line.length + 0.001);
+    if (n > 0) {
+      var sub = line.slice(0, n);
+      var a2 = sat((t - 0.5) / 0.45) * sat((T.title - 0.12 - t) / 0.4);
+      if (a2 > 0) {
+        ctx.save(); ctx.globalAlpha = a2; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = '500 21px ' + FONT;
+        ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 12;
+        ctx.fillStyle = '#DCE4FF';
+        ctx.fillText(sub, 480, 470);
+        if (n < line.length) { ctx.fillStyle = 'rgba(255,236,170,.8)'; ctx.fillRect(480 + ctx.measureText(sub).width / 2 + 5, 460, 2, 20); }
+        ctx.restore();
+      }
+    }
+    // 白闪（进入标题）
+    if (t > T.title - 0.42) {
+      var wf = sat((t - (T.title - 0.42)) / 0.42);
+      fillRadial(480, 270, 720, [[0, 'rgba(255,252,238,' + (wf * 0.96) + ')'], [0.5, 'rgba(255,240,200,' + (wf * 0.78) + ')'], [1, 'rgba(255,220,160,' + (wf * 0.36) + ')']]);
+      ctx.fillStyle = 'rgba(255,251,236,' + (wf * 0.92) + ')'; ctx.fillRect(0, 0, W, H);
+    }
+  }
+
   // ---------------- 8. S1 标题揭幕 ----------------
-  function drawTitle(t, p) {
+  function drawTitle2D(t, p) {
+    // 纯 2D 回退
     drawSpace(t, { isleAlpha: 0.95 });
     // 白闪退去
-    if (p < 0.24) { ctx.fillStyle = 'rgba(255,251,236,' + (1 - p / 0.24) + ')'; ctx.fillRect(0, 0, W, H); }
+    if (p < 0.55) { ctx.fillStyle = 'rgba(255,251,236,' + (1 - p / 0.55) + ')'; ctx.fillRect(0, 0, W, H); }
     var inA = sat((t - T.title) / 0.28);
     // 星环
-    var ringK = ease.outCubic(sat((t - (T.title + 0.02)) / 0.8));
+    var ringK = ease.outCubic(sat((t - (T.title + 0.05)) / 1.5));
     drawOrbitRing(480, 232, t, 300 * (0.6 + 0.4 * ringK), 79 * (0.6 + 0.4 * ringK), -0.16, inA * (0.55 + 0.45 * ringK), 1);
     // 背后光晕
     fillRadial(480, 240, 300, [[0, 'rgba(255,196,84,' + (0.16 * inA) + ')'], [0.55, 'rgba(255,150,60,' + (0.05 * inA) + ')'], [1, 'rgba(0,0,0,0)']], 480, 240, 40);
     // 星屑爆发
-    var bp = sat((t - (T.title + 0.12)) / 0.95);
+    var bp = sat((t - (T.title + 0.25)) / 1.6);
     if (bp > 0 && bp < 1) {
       for (var i = 0; i < BURST.length; i++) {
         var b = BURST[i], d = 50 + b.d * ease.outCubic(bp);
@@ -627,9 +1361,9 @@
       ctx.globalAlpha = 1;
     }
     // 标题四字
-    drawLogo('拾星跃迁', 480, 232, 108, T.title + 0.06, 0.088, 0.42, t, 1, 1.15);
+    drawLogo('拾星跃迁', 480, 232, 108, T.title + 0.2, 0.2, 0.72, t, 1, 1.15);
     // 副标 SKY-HOP
-    var p2 = sat((t - (T.title + 0.52)) / 0.45);
+    var p2 = sat((t - (T.title + 1.55)) / 0.7);
     if (p2 > 0) {
       var e2 = ease.outCubic(p2);
       ctx.save(); ctx.globalAlpha = e2;
@@ -639,7 +1373,7 @@
       ctx.restore();
     }
     // 信息条
-    var p3 = sat((t - (T.title + 0.72)) / 0.5);
+    var p3 = sat((t - (T.title + 2.0)) / 0.7);
     if (p3 > 0) {
       var e3 = ease.outCubic(p3);
       ctx.save(); ctx.globalAlpha = e3;
@@ -656,19 +1390,65 @@
     // 暗角
     drawVignette(1);
     // 镜头淡出
-    var fo = sat((t - (T.cast - 0.2)) / 0.2);
+    var fo = sat((t - (T.cast - 0.32)) / 0.32);
+    if (fo > 0) { ctx.fillStyle = 'rgba(3,6,13,' + fo + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+
+
+  // 2D 叠加层（3D 星环/浮空岛之上）：背光、星屑、金色标题、副标、信息条
+  function drawTitle(t, p) {
+    if (!glOK) { drawTitle2D(t, p); return; }
+    var lt = t - T.title;
+    if (lt < 0.55) { ctx.fillStyle = 'rgba(255,251,236,' + Math.pow(1 - lt / 0.55, 1.6) + ')'; ctx.fillRect(0, 0, W, H); }
+    var inA = sat(lt / 0.5);
+    fillRadial(480, 232, 340, [[0, 'rgba(255,200,92,' + (0.2 * inA) + ')'], [0.5, 'rgba(255,150,60,' + (0.06 * inA) + ')'], [1, 'rgba(0,0,0,0)']], 480, 232, 50);
+    var bp = sat((t - (T.title + 0.25)) / 1.6);
+    if (bp > 0 && bp < 1) {
+      for (var i = 0; i < BURST.length; i++) {
+        var b = BURST[i], d = 44 + b.d * ease.outCubic(bp);
+        var x = 480 + Math.cos(b.a) * d, y = 236 + Math.sin(b.a) * d * 0.5;
+        ctx.globalAlpha = (1 - bp) * sat(bp * 5) * 0.95; ctx.fillStyle = i % 3 ? '#FFE28C' : '#FFF8E0';
+        sparklePath(ctx, x, y, b.s * (1.25 - bp * 0.45), b.rot + bp * 2.2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    drawLogo('拾星跃迁', 480, 232, 108, T.title + 0.2, 0.2, 0.72, t, 1, 1.2);
+    var p2 = sat((t - (T.title + 1.55)) / 0.7);
+    if (p2 > 0) {
+      var e2 = ease.outCubic(p2);
+      ctx.save(); ctx.globalAlpha = e2;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 8;
+      spacedText(ctx, 'SKY-HOP', 480, 326 + (1 - e2) * 8, '700 21px ' + FONT, 'rgba(206,220,255,.92)', lerp(24, 13, e2), 'center', e2);
+      ctx.restore();
+    }
+    var p3 = sat((t - (T.title + 2.0)) / 0.7);
+    if (p3 > 0) {
+      var e3 = ease.outCubic(p3);
+      ctx.save(); ctx.globalAlpha = e3;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 8;
+      spacedText(ctx, '46 关 · 6 大玩法 · 7 位跃迁者', 480, 362 + (1 - e3) * 8, '600 19px ' + FONT, '#FFE6AE', 3, 'center', e3);
+      var lw = 120 * e3;
+      ctx.strokeStyle = 'rgba(255,211,78,.55)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(480 - 190 - lw, 362); ctx.lineTo(480 - 190, 362); ctx.moveTo(480 + 190, 362); ctx.lineTo(480 + 190 + lw, 362); ctx.stroke();
+      ctx.restore();
+    }
+    drawVignette(1);
+    var fo = sat((t - (T.cast - 0.32)) / 0.32);
     if (fo > 0) { ctx.fillStyle = 'rgba(3,6,13,' + fo + ')'; ctx.fillRect(0, 0, W, H); }
   }
 
   // ---------------- 9. S2 七位跃迁者 ----------------
   var CAST_DELAY = [3, 2, 4, 1, 5, 0, 6];   // 出场顺序：离中心由近到远（值为角色索引）
   var CAST_DRAW = [0, 6, 1, 5, 2, 4, 3];    // 绘制顺序：远的先画，中间的压在上面
-  function drawCast(t, p) {
+  function drawCast2D(t, p) {
+    // 纯 2D 回退
     drawSpace(t, { isleAlpha: 0.5 });
     // 聚光
     fillRadial(480, 330, 430, [[0, 'rgba(120,130,255,.26)'], [0.5, 'rgba(90,80,220,.10)'], [1, 'rgba(0,0,0,0)']]);
     // 顶部小标题
-    var hp = sat((t - (T.cast + 0.1)) / 0.5), he = ease.outCubic(hp);
+    var hp = sat((t - (T.cast + 0.15)) / 0.65), he = ease.outCubic(hp);
     if (hp > 0) {
       ctx.save(); ctx.globalAlpha = he;
       ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 8;
@@ -691,14 +1471,14 @@
     var gg = ctx.createLinearGradient(0, 404, 0, 470);
     gg.addColorStop(0, 'rgba(110,120,255,0)'); gg.addColorStop(0.55, 'rgba(120,130,255,.22)'); gg.addColorStop(1, 'rgba(10,14,40,0)');
     ctx.fillStyle = gg; ctx.fillRect(60, 404, 840, 66);
-    var zk = 1 + 0.016 * sat((t - T.cast) / 2.2);         // 缓推镜头
+    var zk = 1 + 0.016 * sat((t - T.cast) / (T.modes - T.cast));         // 缓推镜头
     ctx.save(); ctx.translate(480, 330); ctx.scale(zk, zk); ctx.translate(-480, -330);
     for (var d = 0; d < CAST_DRAW.length; d++) {
       var i = CAST_DRAW[d];
       var delayIdx = CAST_DELAY.indexOf(i), dist = Math.abs(i - 3);
       var img = IMG[i];
-      var start = T.cast + 0.12 + delayIdx * 0.092;
-      var pi = sat((t - start) / 0.46);
+      var start = T.cast + 0.2 + delayIdx * 0.42;
+      var pi = sat((t - start) / 0.9);
       if (pi <= 0) continue;
       var ei = ease.outBack(pi, 1.7);
       var sizeK = 1 - 0.12 * dist / 3;
@@ -730,7 +1510,7 @@
         rr(ctx, bx - iw * 0.3, by - ih * 0.86, iw * 0.6, ih * 0.86, 30); ctx.fill(); ctx.globalAlpha = 1;
       }
       // 名字
-      var np = sat((t - (start + 0.16)) / 0.3);
+      var np = sat((t - (start + 0.42)) / 0.42);
       if (np > 0) {
         ctx.save(); ctx.globalAlpha = np * A;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -747,7 +1527,65 @@
     ctx.restore();
     // 暗角 + 转场压暗
     drawVignette(1);
-    var fo = sat((t - (T.modes - 0.18)) / 0.18);
+    var fo = sat((t - (T.modes - 0.32)) / 0.32);
+    if (fo > 0) { ctx.fillStyle = 'rgba(3,6,13,' + fo + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+
+
+  // 2D 叠加层（3D 七角色舞台之上）：顶部小标题、地面光带、星屑、跟随 3D 投影的角色名牌、说明
+  function drawCast(t, p) {
+    if (!glOK) { drawCast2D(t, p); return; }
+    var hp = sat((t - (T.cast + 0.15)) / 0.65), he = ease.outCubic(hp);
+    if (hp > 0) {
+      ctx.save(); ctx.globalAlpha = he;
+      ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 8;
+      spacedText(ctx, '七 位 跃 迁 者', 480, 56 + (1 - he) * 8, '700 22px ' + FONT, '#FFE9B6', 2, 'center', he);
+      ctx.strokeStyle = 'rgba(255,211,78,.45)'; ctx.lineWidth = 1.3;
+      var lw = 120 * he;
+      ctx.beginPath(); ctx.moveTo(480 - 160 - lw, 56); ctx.lineTo(480 - 160, 56); ctx.moveTo(480 + 160, 56); ctx.lineTo(480 + 160 + lw, 56); ctx.stroke();
+      ctx.restore();
+    }
+    var gg = ctx.createLinearGradient(0, 398, 0, 470);
+    gg.addColorStop(0, 'rgba(110,120,255,0)'); gg.addColorStop(0.55, 'rgba(120,130,255,.2)'); gg.addColorStop(1, 'rgba(10,14,40,0)');
+    ctx.fillStyle = gg; ctx.fillRect(40, 398, 880, 72);
+    for (var si = 0; si < SPARKS.length; si++) {
+      var s = SPARKS[si], yy = ((s.y - t * s.sp * 0.7) % 470 + 470) % 470 + 90;
+      var xx = s.x + Math.sin(t * 0.6 + s.ph) * s.drift;
+      ctx.globalAlpha = sat((t - T.cast) / 0.8) * (0.18 + 0.5 * (0.5 + 0.5 * Math.sin(s.ph + t * 1.9)));
+      ctx.fillStyle = s.warm ? '#FFE3A0' : '#BFD0FF';
+      sparklePath(ctx, xx, yy, s.r * 1.6, t * 0.32 + s.ph); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // 角色名牌：跟随 3D 角色脚下投影位置
+    for (var di = 0; di < CAST_DRAW.length; di++) {
+      var i = CAST_DRAW[di], C = G3.chars && G3.chars[i];
+      if (!C || !C.mesh.visible) continue;
+      var delayIdx = CAST_DELAY.indexOf(i);
+      var start = T.cast + 0.2 + delayIdx * 0.42;
+      var np = sat((t - (start + 0.42)) / 0.42);
+      if (np <= 0) continue;
+      var pr = projectGL(C.feet.x, C.feet.y, C.feet.z);
+      if (!pr) continue;
+      ctx.save(); ctx.globalAlpha = np;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,.88)'; ctx.shadowBlur = 10;
+      ctx.font = '700 16px ' + FONT;
+      ctx.fillStyle = '#FFF6E0'; ctx.fillText(CHARS[i].name, pr.x, pr.y + 26);
+      ctx.shadowBlur = 0;
+      var nw = ctx.measureText(CHARS[i].name).width;
+      ctx.fillStyle = CHARS[i].color;
+      rr(ctx, pr.x - nw / 2, pr.y + 39, nw, 2.6, 1.3); ctx.fill();
+      ctx.restore();
+    }
+    // 第二拍说明
+    var cp = sat((t - (T.cast + 3.15)) / 0.8), ce = ease.outCubic(cp);
+    if (cp > 0) {
+      ctx.save(); ctx.globalAlpha = ce * 0.82;
+      spacedText(ctx, '每位跃迁者都有专属待机 · 奔跑 · 跳跃动作', 480, 508, '500 15px ' + FONT, '#D3DCFF', 2, 'center', ce * 0.82);
+      ctx.restore();
+    }
+    drawVignette(1);
+    var fo = sat((t - (T.modes - 0.32)) / 0.32);
     if (fo > 0) { ctx.fillStyle = 'rgba(3,6,13,' + fo + ')'; ctx.fillRect(0, 0, W, H); }
   }
 
@@ -1200,8 +2038,8 @@
     ctx.beginPath(); ctx.moveTo(180, 0); ctx.lineTo(310, 0); ctx.lineTo(90, H); ctx.lineTo(-40, H); ctx.closePath(); ctx.fill();
     ctx.restore();
     // 入场
-    var inE = ease.outCubic(sat(local / 0.13));
-    var inA = sat(local / 0.10);
+    var inE = ease.outCubic(sat(local / 0.22));
+    var inA = sat(local / 0.16);
     // 左栏（序号 / 徽章 / 名 / 动词）
     var lx = 62 + (1 - inE) * 26;
     ctx.save(); ctx.globalAlpha = inA;
@@ -1260,30 +2098,31 @@
     spacedText(ctx, '6 大玩法 · 轮番上阵', 480, 52, '700 17px ' + FONT, '#E7ECFF', 6, 'center', 0.72);
     ctx.globalAlpha = 1;
     // 切镜白闪（每段开头 0.1s）
-    var fl = sat(1 - local / 0.1);
-    if (fl > 0) { ctx.fillStyle = rgba(col, 0.22 * fl); ctx.fillRect(0, 0, W, H); }
+    var fl = sat(1 - local / 0.16);
+    if (fl > 0) { ctx.fillStyle = rgba(col, 0.2 * fl); ctx.fillRect(0, 0, W, H); }
     // 暗角
     drawVignette(1);
     // 进入/离开黑场
-    var cin = 1 - sat(local / 0.14);
-    var cout = sat((t - (T.finale - 0.16)) / 0.16);
+    var cin = 1 - sat(local / 0.2);
+    var cout = sat((t - (T.finale - 0.22)) / 0.22);
     var blk = Math.max(cin * 0.9, cout);
     if (blk > 0) { ctx.fillStyle = 'rgba(3,6,13,' + blk + ')'; ctx.fillRect(0, 0, W, H); }
   }
 
   // ---------------- 11. S4 定版 ----------------
-  function drawFinale(t, p) {
+  function drawFinale2D(t, p) {
+    // 纯 2D 回退
     drawSpace(t, { isleAlpha: 0.9 });
-    var inA = sat(p / 0.36);
-    if (t < T.finale + 0.2) { ctx.fillStyle = 'rgba(3,6,13,' + (1 - sat((t - T.finale) / 0.2)) + ')'; ctx.fillRect(0, 0, W, H); }
+    var inA = sat(p / 0.6);
+    if (t < T.finale + 0.35) { ctx.fillStyle = 'rgba(3,6,13,' + (1 - sat((t - T.finale) / 0.35)) + ')'; ctx.fillRect(0, 0, W, H); }
     // 星环
-    var rk = ease.outCubic(sat((t - T.finale) / 0.8));
+    var rk = ease.outCubic(sat((t - T.finale) / 1.3));
     drawOrbitRing(480, 206, t, 260 * (0.7 + 0.3 * rk), 72 * (0.7 + 0.3 * rk), 0.14, inA * 0.9, 1);
     fillRadial(480, 210, 290, [[0, 'rgba(255,196,84,' + (0.15 * inA) + ')'], [1, 'rgba(0,0,0,0)']], 480, 210, 30);
     // 标题
-    drawLogo('拾星跃迁', 480, 200, 92, T.finale + 0.06, 0.075, 0.4, t, 1, 1.2);
+    drawLogo('拾星跃迁', 480, 196, 96, T.finale + 0.15, 0.11, 0.58, t, 1, 1.2);
     // 标语
-    var p2 = sat((t - (T.finale + 0.42)) / 0.4), e2 = ease.outCubic(p2);
+    var p2 = sat((t - (T.finale + 0.85)) / 0.65), e2 = ease.outCubic(p2);
     if (p2 > 0) {
       ctx.save(); ctx.globalAlpha = e2;
       ctx.shadowColor = 'rgba(0,0,0,.75)'; ctx.shadowBlur = 8;
@@ -1291,7 +2130,7 @@
       ctx.restore();
     }
     // CTA 按钮（呼吸发光）
-    var p3 = sat((t - (T.finale + 0.52)) / 0.4), e3 = ease.outBack(p3, 1.4);
+    var p3 = sat((t - (T.finale + 1.15)) / 0.55), e3 = ease.outBack(p3, 1.4);
     if (p3 > 0) {
       var bw = 318, bh = 54, bx = 480 - bw / 2, by = 336 + (1 - e3) * 10;
       var breath = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.4));
@@ -1309,15 +2148,25 @@
       ctx.restore();
     }
     // 信息条
-    var p4 = sat((t - (T.finale + 0.7)) / 0.4);
+    var p4 = sat((t - (T.finale + 1.55)) / 0.6);
     if (p4 > 0) {
-      ctx.save(); ctx.globalAlpha = p4 * 0.78;
-      spacedText(ctx, '46 关 · 6 大玩法 · 7 位跃迁者 · 星刃冲刺 / 护盾 / 连击', 480, 416, '500 15px ' + FONT, '#C9D4FF', 2, 'center', p4 * 0.78);
+      var infoTxt = '46 关 · 6 大玩法 · 7 位跃迁者 · 星刃冲刺 / 护盾 / 连击';
+      ctx.save(); ctx.globalAlpha = p4;
+      ctx.font = '600 15px ' + FONT;
+      var ich = Array.from(infoTxt), itw = -2;
+      for (var ci = 0; ci < ich.length; ci++) itw += ctx.measureText(ich[ci]).width + 2;
+      ctx.fillStyle = 'rgba(5,8,20,.52)';
+      rr(ctx, 480 - itw / 2 - 16, 414 - 14, itw + 32, 28, 14); ctx.fill();
+      ctx.strokeStyle = 'rgba(180,196,255,.22)'; ctx.lineWidth = 1;
+      rr(ctx, 480 - itw / 2 - 16, 414 - 14, itw + 32, 28, 14); ctx.stroke();
+      ctx.restore();
+      ctx.save(); ctx.globalAlpha = p4 * 0.95;
+      spacedText(ctx, infoTxt, 480, 414, '600 15px ' + FONT, '#E4EBFF', 2, 'center', p4 * 0.95);
       ctx.restore();
     }
     // 底部七角色群像
     for (var i = 0; i < 7; i++) {
-      var img = IMG[i], ap = sat((t - (T.finale + 0.3 + i * 0.05)) / 0.4), ae = ease.outCubic(ap);
+      var img = IMG[i], ap = sat((t - (T.finale + 0.5 + i * 0.07)) / 0.5), ae = ease.outCubic(ap);
       if (ap <= 0) continue;
       var ih = 88, iw = 70.4, cx = 480 + (i - 3) * 78, cy = 536 - (1 - ae) * 36;
       if (img && img.complete && img.naturalWidth > 0) {
@@ -1334,7 +2183,69 @@
     ctx.globalAlpha = 1;
     drawVignette(1);
     // 自动落幕前淡出
-    var fo = sat((t - (T.end - 0.38)) / 0.38);
+    var fo = sat((t - (T.end - 0.34)) / 0.34);
+    if (fo > 0) { ctx.fillStyle = 'rgba(3,6,13,' + fo + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+
+
+  // 2D 叠加层（3D 七人舞台/星环之上）：标题、标语、发光 CTA、信息条、星屑
+  function drawFinale(t, p) {
+    if (!glOK) { drawFinale2D(t, p); return; }
+    var lt = t - T.finale;
+    if (lt < 0.35) { ctx.fillStyle = 'rgba(3,6,13,' + (1 - lt / 0.35) + ')'; ctx.fillRect(0, 0, W, H); }
+    var inA = sat(lt / 0.6);
+    fillRadial(480, 196, 320, [[0, 'rgba(255,198,86,' + (0.16 * inA) + ')'], [1, 'rgba(0,0,0,0)']], 480, 196, 40);
+    drawLogo('拾星跃迁', 480, 196, 96, T.finale + 0.15, 0.11, 0.58, t, 1, 1.25);
+    var p2 = sat((t - (T.finale + 0.85)) / 0.65), e2 = ease.outCubic(p2);
+    if (p2 > 0) {
+      ctx.save(); ctx.globalAlpha = e2;
+      ctx.shadowColor = 'rgba(0,0,0,.75)'; ctx.shadowBlur = 8;
+      spacedText(ctx, '星海无垠 · 一跃千里', 480, 282 + (1 - e2) * 6, '600 22px ' + FONT, '#FFE9BC', 6, 'center', e2);
+      ctx.restore();
+    }
+    var p3 = sat((t - (T.finale + 1.15)) / 0.55), e3 = ease.outBack(p3, 1.4);
+    if (p3 > 0) {
+      var bw = 318, bh = 54, bx = 480 - bw / 2, by = 336 + (1 - e3) * 10;
+      var breath = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.2));
+      ctx.save(); ctx.globalAlpha = sat(p3 * 2);
+      ctx.shadowColor = 'rgba(255,200,90,' + (0.75 * breath) + ')'; ctx.shadowBlur = 26;
+      var bg = ctx.createLinearGradient(0, by, 0, by + bh);
+      bg.addColorStop(0, 'rgba(84,60,18,.92)'); bg.addColorStop(1, 'rgba(44,30,10,.92)');
+      ctx.fillStyle = bg; rr(ctx, bx, by, bw, bh, bh / 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,211,78,' + (0.65 + 0.35 * breath) + ')'; ctx.lineWidth = 2;
+      rr(ctx, bx, by, bw, bh, bh / 2); ctx.stroke();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '700 19px ' + FONT;
+      ctx.fillStyle = 'rgba(255,240,200,' + (0.78 + 0.22 * breath) + ')';
+      spacedText(ctx, '点击任意处 · 开始拾星', 480, by + bh / 2 + 1, '700 19px ' + FONT, ctx.fillStyle, 3, 'center', 1);
+      ctx.restore();
+    }
+    var p4 = sat((t - (T.finale + 1.55)) / 0.6);
+    if (p4 > 0) {
+      var infoTxt = '46 关 · 6 大玩法 · 7 位跃迁者 · 星刃冲刺 / 护盾 / 连击';
+      ctx.save(); ctx.globalAlpha = p4;
+      ctx.font = '600 15px ' + FONT;
+      var ich = Array.from(infoTxt), itw = -2;
+      for (var ci = 0; ci < ich.length; ci++) itw += ctx.measureText(ich[ci]).width + 2;
+      ctx.fillStyle = 'rgba(5,8,20,.56)';
+      rr(ctx, 480 - itw / 2 - 16, 414 - 14, itw + 32, 28, 14); ctx.fill();
+      ctx.strokeStyle = 'rgba(180,196,255,.24)'; ctx.lineWidth = 1;
+      rr(ctx, 480 - itw / 2 - 16, 414 - 14, itw + 32, 28, 14); ctx.stroke();
+      ctx.restore();
+      ctx.save(); ctx.globalAlpha = p4 * 0.95;
+      spacedText(ctx, infoTxt, 480, 414, '600 15px ' + FONT, '#E4EBFF', 2, 'center', p4 * 0.95);
+      ctx.restore();
+    }
+    for (var si = 0; si < SPARKS.length; si += 2) {
+      var s = SPARKS[si], yy = ((s.y - t * s.sp * 1.15) % 500 + 500) % 500 + 40;
+      if (yy > 420) continue;
+      ctx.globalAlpha = inA * (0.12 + 0.36 * (0.5 + 0.5 * Math.sin(s.ph + t * 2.1)));
+      ctx.fillStyle = s.warm ? '#FFE3A0' : '#BFD0FF';
+      sparklePath(ctx, s.x + Math.sin(t * 0.55 + s.ph) * s.drift, yy, s.r * 1.5, t * 0.36 + s.ph); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    drawVignette(1);
+    var fo = sat((t - (T.end - 0.34)) / 0.34);
     if (fo > 0) { ctx.fillStyle = 'rgba(3,6,13,' + fo + ')'; ctx.fillRect(0, 0, W, H); }
   }
 
@@ -1350,6 +2261,7 @@
   }
 
   function renderFrame(t) {
+    renderGL(t);
     applyFrame();
     if (t < T.title) drawTunnel(t, sat(t / T.title));
     else if (t < T.cast) drawTitle(t, t - T.title);
@@ -1374,7 +2286,7 @@
     var raw = now - lastNow; lastNow = now;
     if (raw < 0) raw = 0;
     var dt = raw / 1000;
-    if (dt > 0.2) dt = 0.2;               // 后台切回/极端卡顿不拖慢整条时间轴（旧版 0.1s 上限会把 10s 影片拖成 20s）
+    if (dt > 0.2) dt = 0.2;               // 后台切回/极端卡顿不拖慢整条时间轴
     tt += dt;
     perfEma = perfEma * 0.9 + Math.min(160, raw) * 0.1;
     if (tt - lastPerfAdj > 1.25) {        // 每 1.25s 检查一次：持续掉帧就降渲染分辨率（真机与模拟器都适用）
@@ -1385,23 +2297,37 @@
         try { renderFrame(tt); } catch (e) { }
       }
     }
-    if (tt >= T.finale + 0.28) startBootOnce();
+    if (tt >= T.finale + 0.55) startBootOnce();
     try { renderFrame(tt); } catch (e) { /* 影片绘制异常不能卡死进程 */ console.error('[SkyIntro]', e); }
     try { audio.tick(tt); } catch (e) { }
+    updateSoundUI();
     if (tt >= T.end) { finish(); return; }
     raf = requestAnimationFrame(loop);
   }
 
   function startPlay() {
     buildDom();
+    initGL();
     layout();
+    updateSoundUI();
     window.addEventListener('resize', function () { if (state === 'play') layout(); }, { passive: true });
     window.addEventListener('orientationchange', function () { setTimeout(function () { if (state === 'play') layout(); }, 160); });
     // 预载 7 张角色立绘（约 150KB × 7，本地文件很快）
     var loaded = 0;
     CHARS.forEach(function (c, i) {
       var im = new Image();
-      im.onload = function () { IMG[i] = im; loaded++; if (loaded === CHARS.length) imgsOk = true; };
+      im.onload = function () {
+        IMG[i] = im; loaded++;
+        if (glOK && G3.chars && G3.chars[i] && !G3.chars[i].tex) {
+          try {
+            var tx = new THREE.Texture(im);
+            if ('encoding' in tx && THREE.sRGBEncoding) tx.encoding = THREE.sRGBEncoding;
+            tx.anisotropy = 4; tx.needsUpdate = true;
+            G3.chars[i].mesh.material.map = tx; G3.chars[i].mesh.material.needsUpdate = true; G3.chars[i].tex = tx;
+          } catch (e) { }
+        }
+        if (loaded === CHARS.length) imgsOk = true;
+      };
       im.onerror = function () { loaded++; };
       im.src = c.img;
       IMG[i] = im;
@@ -1410,6 +2336,7 @@
     // 并借首次手势解锁 WebAudio 上下文
     var onPointer = function (e) {
       if (state !== 'play') return;
+      if (e.target && e.target.closest && e.target.closest('.si-sound')) { audio.unlock(); return; }
       audio.unlock();
       e.preventDefault(); e.stopPropagation();
       skip();
@@ -1417,6 +2344,7 @@
     var onKey = function (e) {
       if (state !== 'play') return;
       audio.unlock();
+      if (e.code === 'KeyM') { audio.press(); updateSoundUI(); return; }
       if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape' || e.code === 'NumpadEnter' || e.code === 'KeyS') {
         e.preventDefault(); e.stopPropagation();
         skip();
@@ -1454,7 +2382,10 @@
     if (state === 'boot' || state === 'done') return;
     state = 'boot';
     cancelAnimationFrame(raf);
+    try { audio.stop(); } catch (e) { }
+    disposeGL();                              // 释放影片 WebGL 上下文/显存，交给主游戏
     if (skipBtn) skipBtn.style.display = 'none';
+    if (soundBtn) soundBtn.style.display = 'none';
     if (bootVeil) bootVeil.classList.add('on');
     startBootOnce();
     bootWaitStart = performance.now(); bootGood = 0;
@@ -1493,9 +2424,14 @@
       if (state === 'boot' || state === 'done') return;
       state = 'done'; cancelAnimationFrame(raf);
       try { audio.stop(); } catch (e) { }
+      disposeGL();
       if (root && root.parentNode) root.parentNode.removeChild(root);
       root = null;
     },
+    duration: T.end,
+    audio: function () { return audio.state(); },
+    pressSound: function () { audio.press(); updateSoundUI(); },
+    shot: function (t) { t = t === undefined ? tt : t; return t < T.title ? 'tunnel' : t < T.cast ? 'title' : t < T.modes ? 'cast' : t < T.finale ? 'modes' : 'finale'; },
     bindBoot: function (cb) {
       if (state === 'done' || state === 'idle' || bootStarted) { try { cb(); } catch (e) { console.error('[SkyIntro] boot cb', e); } return; }
       bootCb = cb;                             // 影片还在播：等定版/跳过时调用
