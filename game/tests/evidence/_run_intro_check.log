@@ -1,12 +1,12 @@
 [PASS] I1 影片覆盖层出现且正在播放，主游戏尚未启动（3D 解析与影片不抢主线程） :: {"avail":true,"playing":true,"booted":false,"ready":false,"ov":true,"cv":[1256,708]}
-[PASS] I2 五个镜头（隧道/标题/七角色/六玩法/定版）均有画面且亮度指纹互不相同 :: "intro_0_tunnel m41.2 l0.508 | intro_1_title m45 l0.548 | intro_2_cast m41.7 l0.537 | intro_3_classic m51 l0.603 | intro_3_race m53.4 l0.616 | intro_3_escape m51.4 l0.605 | intro_3_purge m51.6 l0.604 | intro_3_puzzle m53.5 l0.614 | intro_3_survival m53.8 l0.624 | intro_4_finale m44.2 l0.54"
-[PASS] I2b 音乐：点击「♪」按钮后音频上下文运行且配乐音符已排入、不跳过影片；再点可静音/恢复 :: {"snd":{"x":1186,"y":631,"txt":"♪ 开启音乐","w":103,"h":34,"cls":"si-sound hint"},"auto":false,"on":{"ctx":true,"on":true,"muted":false,"notes":10,"stopped":false},"muted":true,"back":false,"txt":"♪ 音乐"}
+[PASS] I2 五个镜头（隧道/标题/七角色/六玩法/定版）均有画面且亮度指纹互不相同 :: "intro_0_tunnel m41.2 l0.508 | intro_1_title m45 l0.548 | intro_2_cast m39.5 l0.525 | intro_3_classic m51 l0.603 | intro_3_race m53.4 l0.616 | intro_3_escape m51.4 l0.605 | intro_3_purge m51.6 l0.604 | intro_3_puzzle m53.5 l0.614 | intro_3_survival m53.8 l0.624 | intro_4_finale m45.4 l0.54"
+[PASS] I2b 音乐：点击「♪」按钮后音频上下文运行且配乐音符已排入、不跳过影片；再点可静音/恢复 :: {"snd":{"x":1186,"y":631,"txt":"♪ 开启音乐","w":103,"h":34,"cls":"si-sound hint"},"auto":false,"on":{"ctx":true,"on":true,"muted":false,"notes":3,"stopped":false},"muted":true,"back":false,"txt":"♪ 音乐"}
 [PASS] I3 点击影片任意处即跳过 → 主游戏启动 → 自动进入开始界面（遮罩已移除） :: {"ov":false,"booted":true,"ready":true,"gr":true,"screen":"start","gl3d":{"d":"block","on":true}}
 [PASS] I3b 后台分片补齐其余角色（loadedCount=7，allCharsLoaded） :: "{\"n\":7,\"all\":true}"
-[PASS] I4 不操作时影片自然播完（约 20s）后自动进入开始界面，揭幕时仅加载了少量角色（后台懒加载持续补齐） :: {"up2":true,"natural":true,"dReveal":24047,"loadedAtReveal":3}
-[PASS] I5a ?intro=0 直接启动：3D 就绪时只解析了当前角色（≤2），没有再次同时解析 7 个大模型 :: {"tReady":6836,"n":1,"all":false,"booted":true,"ov":false,"lt":[504,107,74,51,2482,58,335,1036,78,67,64,84,93,50,55,68,60,55,68,66,53,65,58,67,50,65,52,78,73,52,57,77,51,59,64,50,83,80,72,58,67,62,60,52,51,140,199,73,69,50,63,52,94,52,615,187,82,500,58,51,514,60,483,51,73,515]}
-[PASS] I5b 启动期无 7 模型并发解析级冻帧（旧版实测 4.25s 来自并发 GLB；无头软渲染下主线程还会被 WebGL 帧阻塞，阈值放宽到 5.2s），且后台最终补齐 7 个角色 :: {"tReady":6836,"tAll":40327,"filled":true,"maxLt":2482,"sumLt":10992,"ltTop":[2482,1036,615,515,514,504]}
-[PASS] I6 手机 844×390：影片画布铺满视口、跳过/音乐按钮在视口内、画面有内容 :: {"cv":[844,390],"css":[844,390],"glcss":[693,390],"skip":[745,339,826,376],"snd":[723,296,826,330],"vw":844,"vh":390,"px":{"mean":41.7,"lit":0.492}}
-[PASS] I8 file:// 直接打开：3D 舞台正常、七位角色改由 2D 叠加按 3D 投影绘制（chars2D=7 / on=7 / 零 SecurityError） :: {"diag":{"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true},"px":{"n":7},"errs":[]}
+[PASS] I4 不操作时影片自然播完（约 20s）后自动进入开始界面，揭幕时仅加载了少量角色（后台懒加载持续补齐） :: {"up2":true,"natural":true,"dReveal":30345,"loadedAtReveal":1}
+[PASS] I5a ?intro=0 直接启动：3D 就绪时只解析了当前角色（≤2），没有再次同时解析 7 个大模型 :: {"tReady":6443,"n":1,"all":false,"booted":true,"ov":false,"lt":[514,76,60,2530,56,362,1286,77,62,55,54,51,59,50,51,53,66,626,137,53,401,303,52,306,257]}
+[PASS] I5b 启动期无 7 模型并发解析级冻帧（旧版实测 4.25s 来自并发 GLB；无头软渲染下主线程还会被 WebGL 帧阻塞，阈值放宽到 5.2s），且后台最终补齐 7 个角色 :: {"tReady":6443,"tAll":15654,"filled":true,"maxLt":2530,"sumLt":7597,"ltTop":[2530,1286,626,514,401,362]}
+[PASS] I6 手机 844×390：影片画布铺满视口、跳过/音乐按钮在视口内、画面有内容 :: {"cv":[844,390],"css":[844,390],"glcss":[693,390],"skip":[745,339,826,376],"snd":[723,296,826,330],"vw":844,"vh":390,"px":{"mean":41.7,"lit":0.486}}
+[PASS] I8 file:// 直接打开：点名段同时仅 1 人不透明（其余空档），定版 7 人齐聚，均由 2D 叠加按 3D 投影绘制、零 SecurityError :: {"diag":{"gl":true,"texBroken":false,"isFile":true,"chars2D":1,"chars3D":0,"charsOn":1,"font":true},"px":{"n":1},"diagFin":{"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true},"pxFin":{"n":7},"errs":[]}
 [PASS] I7 全流程无页面异常（桌面 / 手机） :: []
 RESULT: ALL PASS

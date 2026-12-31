@@ -194,19 +194,27 @@ async function fileCheck() {
     await sleep(1600);
     await eval2(`SkyIntro.freezeAt(9.3)`); await sleep(300);
     const diag = JSON.parse(await eval2(`JSON.stringify(SkyIntro.diag())`));
-    // file:// 下 2D 画布被本地图片污染、不能 getImageData：改为重画一帧时统计角色立绘的 drawImage 次数（480×600 角色卡，应为 7）
-    const px = JSON.parse(await eval2(`JSON.stringify((function(){var c=document.getElementById('skyIntroCanvas'),x=c.getContext('2d'),n=0,orig=x.drawImage;x.drawImage=function(img){if(img&&img.naturalWidth===480&&img.naturalHeight===600)n++;return orig.apply(x,arguments);};SkyIntro.freezeAt(9.3);x.drawImage=orig;return {n:n};})())`));
+    // file:// 下 2D 画布被本地图片污染、不能 getImageData：改为重画一帧时统计角色立绘的 drawImage 次数
+    // v2.3：点名段同时只有 1 位（其余为空档席位），定版 V 形群像 7 位全出
+    const countImg = t => eval2(`JSON.stringify((function(){var c=document.getElementById('skyIntroCanvas'),x=c.getContext('2d'),n=0,orig=x.drawImage;x.drawImage=function(img){if(img&&img.naturalWidth===480&&img.naturalHeight===600)n++;return orig.apply(x,arguments);};SkyIntro.freezeAt(${t});x.drawImage=orig;return {n:n};})())`);
+    const px = JSON.parse(await countImg(9.3));
     await sleep(150);
     const s = await send2('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(evDir, 'intro_file_cast.png'), Buffer.from(s.data, 'base64'));
-    return { diag, px, errs: errs2 };
+    await eval2(`SkyIntro.freezeAt(19.15)`); await sleep(200);
+    const diagFin = JSON.parse(await eval2(`JSON.stringify(SkyIntro.diag())`));
+    const pxFin = JSON.parse(await countImg(19.15));
+    const s2 = await send2('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(evDir, 'intro_file_finale.png'), Buffer.from(s2.data, 'base64'));
+    return { diag, px, diagFin, pxFin, errs: errs2 };
   } catch (e) {
     return { diag: null, px: null, errs: [String(e && e.message || e)].concat(errs2) };
   } finally { try { w2.close(); } catch { } try { edge2.kill(); } catch { } }
 }
 const fc = await fileCheck();
-check('I8 file:// 直接打开：3D 舞台正常、七位角色改由 2D 叠加按 3D 投影绘制（chars2D=7 / on=7 / 零 SecurityError）',
-  !!fc.diag && fc.diag.gl === true && fc.diag.isFile === true && fc.diag.charsOn === 7 && fc.diag.chars2D === 7 && fc.diag.chars3D === 0 && fc.diag.texBroken === false && !!fc.px && fc.px.n === 7 && fc.errs.length === 0,
+check('I8 file:// 直接打开：点名段同时仅 1 人不透明（其余空档），定版 7 人齐聚，均由 2D 叠加按 3D 投影绘制、零 SecurityError',
+  !!fc.diag && fc.diag.gl === true && fc.diag.isFile === true && fc.diag.charsOn === 1 && fc.diag.chars2D === 1 && fc.diag.chars3D === 0 && fc.diag.texBroken === false && !!fc.px && fc.px.n === 1 &&
+  !!fc.diagFin && fc.diagFin.charsOn === 7 && fc.diagFin.chars2D === 7 && !!fc.pxFin && fc.pxFin.n === 7 && fc.errs.length === 0,
   fc);
 check('I7 全流程无页面异常（桌面 / 手机）', excDesktop.length === 0 && excMobile.length === 0 && exceptions.length === 0, excDesktop.concat(excMobile, exceptions).slice(0, 4));
 

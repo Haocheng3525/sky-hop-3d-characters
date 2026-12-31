@@ -340,3 +340,14 @@
 - **2D 层**：`drawArrive/drawArrive2D`（出隧道白闪、速度残影、行星升起、字幕）；`drawCastHeader/drawCastPips/drawCastNameBlock/drawCast/drawCast2D`（大号角色名 60px SkyDisplay、序号、LEAPER / 07、7 格进度条）；`drawModesText/drawModes`（左栏衬线+序号+徽章+名+动词，2D 卡牌回退与邻卡残影，进度点 y=502）；`drawStarRain/finaleTextBlock/drawFinale/drawFinale2D`（36 条流星雨、V 形立绘回退、logo 142/90、标语 228、CTA 260、信息行 334）。已删除代码：`drawTitle*`、`MINI[]` 与全部 `mini*` 函数（约 420 行）。
 - **验证**：`tests/intro_check.mjs` **12/12 PASS**（`_run_intro_check.log`）：I2 `intro_0_tunnel m41.2 | intro_1_title m45 | intro_2_cast m41.7 | intro_3_classic m51 | intro_3_race m53.4 | intro_3_escape m51.4 | intro_3_purge m51.6 | intro_3_puzzle m53.5 | intro_3_survival m53.8 | intro_4_finale m44.2`；I2b `notes:10, muted→true→false`；I4 `dReveal≈24.0s, loadedAtReveal=3`；I5b `maxLt=2482`；I6 手机 `glcss 693×390`；I8 file:// `charsOn=7, chars2D=7, chars3D=0, texBroken=false, px.n=7, errs=[]`；I7 0 异常。截图：桌面 21 张（`intro_*`）+ 手机 `m_intro_{1_title,2b_cast,3_race,4_finale}.png`，逐张目视核对。
 - **限制**：定版仍带小号烫金「拾星跃迁」落款；内嵌字体仅覆盖当前文案用字（改文案需重跑 `tools/fetch_intro_fonts.py`）；音乐听感未真人试听；无头软渲染耗时仅供对比；线上链接未重新部署。
+
+## 26. 开机影片角色展示修正：点名段独台不透明 + 空档席位（v2.3，2026-12-31）
+用户反馈：「前面的人物怎么说半透明的啊，后面的怎么是不透明的，而且明明这个人物都在前面展示了，后面怎么说别的人物，不应该是说空挡吗」。
+
+- **代码**：`assets/intro.js`（v2.3，约 2607 行）；`tests/intro_check.mjs`（I8 双时刻断言）；`assets/intro-fonts.js` 等其余资产未变。
+- **时间轴**：`T={0,3.0,6.0,12.0,modeLen:0.8,16.8,19.8}` 与配乐谱面均未变；S2 内部 `CAST_F0=0.32, CAST_FD=0.70`，7 位依次独台覆盖 6.32–11.22s，11.22–12.0s 由最后一位「07 猪猪侠」保持聚光（不再全员收束）。
+- **聚焦曲线**：`castFocusInfo(t)` 的 `k = min(6, floor((lt-0.32)/0.70))`、`loc = min(fi-k, 0.82)`、`allOn=false`；`castFocusW(t,i)` = `outCubic(fw/0.16) × (1-inCubic((fw-0.58)/0.12))`（最后一位省略淡出），切换瞬间前一位归零、后一位才起，台上始终 ≤1 人。
+- **3D 舞台**：`updateCastGL(t,isFinale)` 中非点名者 `C.on=false, C.pop=0`，只保留 7 个弧线空档光环（pedRim 0.14 / pedOuter 0.07 / disk 0.03）；点名者独占 `(x=0, z=1.18, sc=1.08)`，`C.alpha = pop*fk`（最高 1.0，无 0.42 压暗），脚下光环/辉光/追光柱随 alpha 全亮；定版保持 V 形 7 人 `alpha=pop`。全部立绘仍统一 `use2D=true`（不上传 WebGL 贴图）。
+- **2D 层**：`drawCastOverlay2D` 与 `drawCast2D` 在 `drawImage` 前加 `shadowColor='rgba(0,0,0,.78)', shadowBlur=13, shadowOffsetY=2` 深色衬影，浅色角色不发虚；`drawCast2D` 重写为「空档席位细环 + 单人 100% 不透明立绘 + 追光柱」；`drawCastNameBlock` 删去全员分支，保留 60px 衬线名 / 序号 / `LEAPER / 07` / 7 格进度条。
+- **验证**：`tests/intro_check.mjs` **12/12 PASS**（`_run_intro_check.log`）：I2 十帧指纹互异；I8 file:// 9.3s `charsOn=1, chars2D=1, chars3D=0, texBroken=false, px.n=1`，19.15s `charsOn=7, chars2D=7, px.n=7`，`errs=[]`；I7 0 异常。桌面 `intro_2a/2b/2d_cast`、`intro_4_finale` 与手机 `m_intro_2a/2b/2d_cast`、`m_intro_4_finale` 目视核对：点名段后台为空档、仅一人实心站立，定版七人齐聚且全不透明。
+- **证据**：`tests/evidence/intro_{2a,2b,2d}_cast.png`、`intro_{4,4a}_finale.png`、`intro_file_cast.png`、`intro_file_finale.png`、`m_intro_{2a,2b,2d}_cast.png`、`m_intro_4_finale.png`、`_run_intro_check.log`。
