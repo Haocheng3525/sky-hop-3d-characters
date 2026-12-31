@@ -360,3 +360,12 @@
 - **3D/2D 同步**：`updateCastGL(t,false)` 中 `x=lerp(slotX,0,fk), z=lerp(slotZ,1.18,fk), sc=lerp(scK,1.08,fk)`，`C.alpha=pop`（全员 100% 不透明，无 0.42 压暗、无隐藏）；追光柱/脚下光环/背光按 `fk` 加权；`drawCastOverlay2D` 按 `C.z` 升序绘制（远先近后，台前聚光者压顶）；`drawCast2D` 用同一 `castOrbitPos` 映射 2D 坐标并按 `z` 排序绘制，保持全不透明与深色衬影；`buildCastGL` 角色状态新增 `idx` 字段。
 - **诊断**：`SkyIntro.diag()` 新增 `backGap`（`C.on && C.z<0.5` 的 `|C.x|` 最小值，越大表示正后方越空）与 `minAlpha`（可见角色最小 `pop`）。
 - **验证**：`tests/intro_check.mjs` **12/12 PASS**：I8 file:// 9.3s `charsOn=7, chars2D=7, chars3D=0, texBroken=false, minAlpha>0.99, backGap>1.2, px.n=7`，19.15s 定版 `charsOn=7, chars2D=7, px.n=7`，`errs=[]`；I7 0 异常。桌面 `intro_{2a,2b,2c,2d}_cast` 与手机 `m_intro_{2a,2b,2d}_cast` 目视核对：台前 1 位聚光最大、左右各 3 位来回换位、聚光者正后方空档、全员实心不透明。
+
+## 28. 开机影片角色展示：大圈单向轮转，换人上一任向左移一格到后方（v2.5，2026-12-31）
+用户进一步澄清：「不是这样来回的移动而是围着那个大圈转，比如展示完第一个英雄马上到下一个英雄，到下一个英雄展示的时候，前面那个英雄就自动往左边移一格在后面」。
+
+- **代码**：`assets/intro.js`（v2.5，约 2618 行）；`tests/intro_check.mjs`（I8 增补 `rot/hero` 轮转断言）；`tests/_intro_shots.mjs` 连拍点 `intro_2step1/2/3`（7.6/8.3/9.0s）。时间轴与配乐不变。
+- **轮转函数**：`CAST_STEP_A=2π/7`；`carouselStep(t)`：`fi=(t-6.32)/0.70`，`fi≥6` 时返回 6（最后一位保持聚光），否则 `floor(fi)+inOutCubic(sat((fi-floor(fi)-0.82)/0.18))`——每 0.70s 的最后 ≈0.13s 平滑转 1 格，恰好在下一位名牌亮起时到位。`castSlot(i,t,s)`：`w=CAST_ORDER.indexOf(i)`，`ang=(w-s)*CAST_STEP_A`，`x=sin(ang)*3.5`，`z=cos(ang)*2.35`，`fk=outCubic(sat((cos(ang)-0.62)/0.38))`。换人 `s+1` → 上一任 `ang` 从 0 变 `-2π/7`（x≈-2.74, z≈+1.47，向左一格且在新主角后方），下一位从 `+2π/7` 转入台前；7 等分无 180° 席位，正后方始终空档。
+- **3D/2D 同步**：`updateCastGL(t,false)` 用 `castSlot` 直接定位 `x=slotX, z=slotZ`（大圈转位本身完成走位），`sc=lerp(scK,1.08,fk)*(0.66+0.34e)`，`C.alpha=pop`（全员 100% 不透明）；`drawCast2D` 同用 `castSlot` 映射 `cx=480+x*86, by=430+(z-2.35)*7.5`，按 z 排序绘制、深色衬影；`drawCastOverlay2D` 保持按 z 升序绘制。
+- **诊断**：`SkyIntro.diag()` 新增 `hero`（z 最大者下标）与 `rot`（`carouselStep(tt)`），用于验证轮转方向与格数。
+- **验证**：`tests/intro_check.mjs` **12/12 PASS**（`_run_intro_check.log`）：I8 file:// 9.3s `charsOn=7, chars2D=7, minAlpha=1, backGap>1.2, px.n=7`；10.0s `rot` 前进 1 格且 `hero` 切换；19.15s 定版 7 人；`errs=[]`。连拍 `intro_2a(6.9)/2step1(7.6)/2step2(8.3)/2step3(9.0)` 目视核对：01 怪兽伙伴 → 02 奶龙 → 03 超人强 → 04 憨豆先生，每次换人上一任向左移一格到后方，正后方空档无遮挡。

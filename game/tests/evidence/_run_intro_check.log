@@ -1,17 +1,18 @@
 [PASS] I1 影片覆盖层出现且正在播放，主游戏尚未启动（3D 解析与影片不抢主线程） :: {"avail":true,"playing":true,"booted":false,"ready":false,"ov":true,"cv":[1256,708]}
-[PASS] I2 五个镜头（隧道/标题/七角色/六玩法/定版）均有画面且亮度指纹互不相同 :: "intro_0_tunnel m41.2 l0.508 | intro_1_title m45 l0.548 | intro_2_cast m42.7 l0.527 | intro_3_classic m51 l0.603 | intro_3_race m53.4 l0.616 | intro_3_escape m51.4 l0.605 | intro_3_purge m51.6 l0.604 | intro_3_puzzle m53.5 l0.614 | intro_3_survival m53.8 l0.624 | intro_4_finale m45.3 l0.539"
-[PASS] I2b 音乐：点击「♪」按钮后音频上下文运行且配乐音符已排入、不跳过影片；再点可静音/恢复 :: {"snd":{"x":1186,"y":631,"txt":"♪ 开启音乐","w":103,"h":34,"cls":"si-sound hint"},"auto":false,"on":{"ctx":true,"on":true,"muted":false,"notes":7,"stopped":false},"muted":true,"back":false,"txt":"♪ 音乐"}
+[PASS] I2 五个镜头（隧道/标题/七角色/六玩法/定版）均有画面且亮度指纹互不相同 :: "intro_0_tunnel m41.2 l0.508 | intro_1_title m45 l0.548 | intro_2_cast m43.2 l0.532 | intro_3_classic m51 l0.603 | intro_3_race m53.4 l0.616 | intro_3_escape m51.4 l0.605 | intro_3_purge m51.6 l0.604 | intro_3_puzzle m53.5 l0.614 | intro_3_survival m53.8 l0.624 | intro_4_finale m45.3 l0.539"
+[PASS] I2b 音乐：点击「♪」按钮后音频上下文运行且配乐音符已排入、不跳过影片；再点可静音/恢复 :: {"snd":{"x":1186,"y":597,"txt":"♪ 开启音乐","w":103,"h":34,"cls":"si-sound hint"},"auto":false,"on":{"ctx":true,"on":true,"muted":false,"notes":5,"stopped":false},"muted":true,"back":false,"txt":"♪ 音乐"}
 [PASS] I3 点击影片任意处即跳过 → 主游戏启动 → 自动进入开始界面（遮罩已移除） :: {"ov":false,"booted":true,"ready":true,"gr":true,"screen":"start","gl3d":{"d":"block","on":true}}
 [PASS] I3b 后台分片补齐其余角色（loadedCount=7，allCharsLoaded） :: "{\"n\":7,\"all\":true}"
-[PASS] I4 不操作时影片自然播完（约 20s）后自动进入开始界面，揭幕时仅加载了少量角色（后台懒加载持续补齐） :: {"up2":true,"natural":true,"dReveal":29340,"loadedAtReveal":1}
-[PASS] I5a ?intro=0 直接启动：3D 就绪时只解析了当前角色（≤2），没有再次同时解析 7 个大模型 :: {"tReady":4919,"n":1,"all":false,"booted":true,"ov":false,"lt":[388,2308,50,330,1041,65,65,62,54,83,542,129,52,454,60,417,345,366]}
-[PASS] I5b 启动期无 7 模型并发解析级冻帧（旧版实测 4.25s 来自并发 GLB；无头软渲染下主线程还会被 WebGL 帧阻塞，阈值放宽到 5.2s），且后台最终补齐 7 个角色 :: {"tReady":4919,"tAll":13779,"filled":true,"maxLt":2308,"sumLt":6811,"ltTop":[2308,1041,542,454,417,388]}
+[PASS] I4 不操作时影片自然播完（约 20s）后自动进入开始界面，揭幕时仅加载了少量角色（后台懒加载持续补齐） :: {"up2":true,"natural":true,"dReveal":24566,"loadedAtReveal":1}
+[PASS] I5a ?intro=0 直接启动：3D 就绪时只解析了当前角色（≤2），没有再次同时解析 7 个大模型 :: {"tReady":4385,"n":1,"all":false,"booted":true,"ov":false,"lt":[469,58,1642,302,852,61,59,62,67,60,448,53,567,71,54,70,62,74,55,51,62,54,67,56,77,52,60,691,50,68,54,57,53,50,52,415,54,54,54,50,70,70,64,53,90,58,76,86,69,60,58,63,54,50,56,539,52,131,56,50,74]}
+[PASS] I5b 启动期无 7 模型并发解析级冻帧（旧版实测 4.25s 来自并发 GLB；无头软渲染下主线程还会被 WebGL 帧阻塞，阈值放宽到 5.2s），且后台最终补齐 7 个角色 :: {"tReady":4385,"tAll":27351,"filled":true,"maxLt":1642,"sumLt":9146,"ltTop":[1642,852,691,567,539,469]}
 [PASS] I6 手机 844×390：影片画布铺满视口、跳过/音乐按钮在视口内、画面有内容 :: {"cv":[844,390],"css":[844,390],"glcss":[693,390],"skip":[745,339,826,376],"snd":[723,296,826,330],"vw":844,"vh":390,"px":{"mean":41.5,"lit":0.484}}
 [I8] loaded, freeze 9.3
-[I8] diag {"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true,"backGap":1.56,"minAlpha":1}
+[I8] diag {"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true,"backGap":1.52,"minAlpha":1,"hero":5,"rot":4}
 [I8] px {"n":7}
 [I8] shot 9.3 done, freeze 19.15
 [I8] shot 19.15 done
-[PASS] I8 file:// 直接打开：7 位全不透明（台前 1 位 + 左右巡游 6 位、正后方留空档），定版 7 人齐聚，零 SecurityError :: {"diag":{"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true,"backGap":1.56,"minAlpha":1},"px":{"n":7},"diagFin":{"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true,"backGap":1.42,"minAlpha":1},"pxFin":{"n":7},"errs":[]}
+[I8] next step {"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true,"backGap":1.52,"minAlpha":1,"hero":0,"rot":5}
+[PASS] I8 file:// 直接打开：7 位全不透明沿大圈单向轮转（换人转 1 格、正后方空档），定版 7 人齐聚，零 SecurityError :: {"diag":{"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true,"backGap":1.52,"minAlpha":1,"hero":5,"rot":4},"px":{"n":7},"diagFin":{"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true,"backGap":1.42,"minAlpha":1,"hero":3,"rot":6},"pxFin":{"n":7},"diagNext":{"gl":true,"texBroken":false,"isFile":true,"chars2D":7,"chars3D":0,"charsOn":7,"font":true,"backGap":1.52,"minAlpha":1,"hero":0,"rot":5},"errs":[]}
 [PASS] I7 全流程无页面异常（桌面 / 手机） :: []
 RESULT: ALL PASS

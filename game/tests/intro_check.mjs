@@ -211,15 +211,21 @@ async function fileCheck() {
     const s2 = await send2('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(evDir, 'intro_file_finale.png'), Buffer.from(s2.data, 'base64'));
     console.log('[I8] shot 19.15 done');
+    // 大圈轮转：换一位主角时 rot 前进 1 格、hero 切换
+    await eval2(`SkyIntro.freezeAt(10.0)`); await sleep(150);
+    const diagNext = JSON.parse(await eval2(`JSON.stringify(SkyIntro.diag())`));
+    console.log('[I8] next step', JSON.stringify(diagNext));
+    return { diag, px, diagFin, pxFin, diagNext, errs: errs2 };
     return { diag, px, diagFin, pxFin, errs: errs2 };
   } catch (e) {
     return { diag: null, px: null, errs: [String(e && e.message || e)].concat(errs2) };
   } finally { try { w2.close(); } catch { } try { edge2.kill(); } catch { } }
 }
 const fc = await fileCheck();
-check('I8 file:// 直接打开：7 位全不透明（台前 1 位 + 左右巡游 6 位、正后方留空档），定版 7 人齐聚，零 SecurityError',
+check('I8 file:// 直接打开：7 位全不透明沿大圈单向轮转（换人转 1 格、正后方空档），定版 7 人齐聚，零 SecurityError',
   !!fc.diag && fc.diag.gl === true && fc.diag.isFile === true && fc.diag.charsOn === 7 && fc.diag.chars2D === 7 && fc.diag.chars3D === 0 && fc.diag.texBroken === false && fc.diag.minAlpha > 0.99 && fc.diag.backGap > 1.2 && !!fc.px && fc.px.n === 7 &&
-  !!fc.diagFin && fc.diagFin.charsOn === 7 && fc.diagFin.chars2D === 7 && !!fc.pxFin && fc.pxFin.n === 7 && fc.errs.length === 0,
+  !!fc.diagFin && fc.diagFin.charsOn === 7 && fc.diagFin.chars2D === 7 && !!fc.pxFin && fc.pxFin.n === 7 &&
+  !!fc.diagNext && fc.diagNext.hero !== fc.diag.hero && fc.diagNext.rot > fc.diag.rot + 0.9 && fc.errs.length === 0,
   fc);
 check('I7 全流程无页面异常（桌面 / 手机）', excDesktop.length === 0 && excMobile.length === 0 && exceptions.length === 0, excDesktop.concat(excMobile, exceptions).slice(0, 4));
 

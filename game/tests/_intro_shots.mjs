@@ -34,7 +34,7 @@ const targetsT = (process.env.IONLY ? process.env.IONLY.split(',').map(s => +s) 
 const list = [
   [0.5, 'intro_0a_tunnel'], [1.6, 'intro_0_tunnel'], [2.75, 'intro_0b_white'],
   [3.7, 'intro_1a_title'], [4.7, 'intro_1_title'], [5.5, 'intro_1b_title'],
-  [6.9, 'intro_2a_cast'], [7.9, 'intro_2_cast'], [9.3, 'intro_2b_cast'], [10.7, 'intro_2c_cast'], [11.6, 'intro_2d_cast'],
+  [6.9, 'intro_2a_cast'], [7.6, 'intro_2step1'], [7.9, 'intro_2_cast'], [8.3, 'intro_2step2'], [9.0, 'intro_2step3'], [9.3, 'intro_2b_cast'], [10.7, 'intro_2c_cast'], [11.6, 'intro_2d_cast'],
   [12.4, 'intro_3a_classic'], [12.9, 'intro_3_classic'],
   [13.3, 'intro_3_race'], [14.1, 'intro_3_escape'], [14.9, 'intro_3_purge'], [15.7, 'intro_3_puzzle'], [16.5, 'intro_3_survival'],
   [17.9, 'intro_4a_finale'], [19.15, 'intro_4_finale'], [19.6, 'intro_4b_finale']

@@ -1,6 +1,6 @@
-/* 拾星跃迁 · 开机影片 v2.4（v1.9 新增；v2.0 升级 3D+2D 混合 + 原创配乐 + 19.8s；v2.2 保留开场隧道，其余镜头全部重做；v2.4 巡游转圈 + 台前聚光 + 正后方空档）
+/* 拾星跃迁 · 开机影片 v2.5（v1.9 新增；v2.0 升级 3D+2D 混合 + 原创配乐 + 19.8s；v2.2 保留开场隧道，其余镜头全部重做；v2.5 七位沿大圈单向轮转，换人上一任向左移一格到后方）
  * 镜头：S0 星跃隧道（保留）→ S1 跃迁抵达（冲出星门 / 行星地平线升起，不再有大标题镜头）→
- *       S2 七位跃迁者·追光点名（其余 6 位沿左右弧线转圈来回巡游、全员 100% 不透明，聚光者迈到台前且正后方留空档；底部大字衬线名牌）→
+ *       S2 七位跃迁者·追光点名（7 位沿大圈 7 等分席位单向轮转，每 0.70s 转 1 格，前一位向左移一格到后方；台前聚光、正后方无席位留空档；全员 100% 不透明，底部大字衬线名牌）→
  *       S3 六大玩法·全息卡牌轮播（3D 圆环卡牌，卡面 Canvas 绘制，主题图标 + 序号 + 徽章 + 动词）→
  *       S4 定版（V 形七人群像站在行星晨昏线 + 星雨 + 烫金落款 / CTA）。
  * 字体：内嵌 Noto Serif SC 子集（OFL，assets/intro-fonts.js）：SkyTitle（900 标题四字）/ SkyDisplay（900 大字号）/ SkySerif（600 正文）。
@@ -999,10 +999,11 @@
     return { x: (_ndc.x * 0.5 + 0.5) * W, y: (0.5 - _ndc.y * 0.5) * H };
   }
 
-  // ---- v2.4 追光点名：聚光者独占台前，其余 6 位沿左右弧线转圈来回展示；聚光者正后方留空档 ----
+  // ---- v2.5 追光点名：7 位沿大圈单向轮转（每 0.70s 转一格），前一位自动向左移一格到后方，正后方留空档 ----
   var CAST_ORDER = [3, 2, 4, 1, 5, 0, 6];
   var CAST_DRAW = [0, 6, 1, 5, 2, 4, 3];    // 绘制顺序：远的先画，中间的压在上面
   var CAST_F0 = 0.32, CAST_FD = 0.70;
+  var CAST_STEP_A = Math.PI * 2 / 7;
   function castFocusInfo(t) {
     var lt = t - T.cast;
     var fi = (lt - CAST_F0) / CAST_FD;
@@ -1015,24 +1016,28 @@
     if (w < 0) return 0;
     var fw = t - (T.cast + CAST_F0 + w * CAST_FD);
     if (fw <= 0) return 0;
-    var inK = ease.outCubic(sat(fw / 0.16));
-    // 前 6 位在下一位开始前恰好回位，保证任何时刻只有 1 位在台前聚光
-    var outK = w < CAST_ORDER.length - 1 ? (1 - ease.inCubic(sat((fw - (CAST_FD - 0.12)) / 0.12))) : 1;
-    return inK * outK;
+    return ease.outCubic(sat(fw / 0.16));
   }
-  // 左右对称展开并沿小椭圆来回转圈巡游：|x| ≥ 1.5，聚光者正后方（x≈0, z<0）始终留空档
-  function castOrbitPos(i, t) {
+  // 大圈连续转过的格数（0→6）：每 0.70s 的最后 0.18 段（≈0.13s）平滑转 1 格，恰好在下一位名牌亮起就位
+  function carouselStep(t) {
+    var fi = Math.max(0, (t - T.cast - CAST_F0) / CAST_FD);
+    if (fi >= CAST_ORDER.length - 1) return CAST_ORDER.length - 1;
+    var step = Math.floor(fi);
+    return step + ease.inOutCubic(sat((fi - step - 0.82) / 0.18));
+  }
+  // 7 个等分席位：ang=(w-s)*2π/7；换人时 s+1，上一任 ang→-2π/7（向左移一格、落到新主角后方）
+  // 奇数等分使 180° 正后方永远没有席位，自然留出空档
+  function castSlot(i, t, s) {
     var w = CAST_ORDER.indexOf(i);
-    var side = (w % 2 === 0) ? -1 : 1;
-    var rank = Math.floor(w / 2);
-    var ph = t * 1.55 + w * 1.35;
-    var u = Math.max(0.42, 0.44 + rank * 0.22 + 0.10 * Math.sin(ph));
-    return { x: side * u * 3.6, z: 1.15 - u * 2.7 + 0.34 * Math.cos(ph), u: u };
+    var ang = (w - s) * CAST_STEP_A;
+    var fk = ease.outCubic(sat((Math.cos(ang) - 0.62) / 0.38));
+    return { x: Math.sin(ang) * 3.5, z: Math.cos(ang) * 2.35, ang: ang, fk: fk };
   }
 
   function updateCastGL(t, isFinale) {
     var baseY = isFinale ? -3.25 : -0.92;
     var camQ = camera3.quaternion;
+    var s = isFinale ? 0 : carouselStep(t);
     // 舞台地面与星环
     G3.stageFloor.position.set(0, baseY - 0.02, 0);
     G3.stageFloor.visible = !isFinale;
@@ -1055,12 +1060,12 @@
         dur = 0.72;
         scK = i === 3 ? 1.18 : 1.08;
       } else {
-        // 左右弧线巡游：其余 6 位一直转圈来回展示，正后方（|x| 很小、z<0）始终留空档
-        var O = castOrbitPos(i, t);
+        // 大圈 7 等分席位：换人时整圈单向转 1 格，上一任自动向左移一格到新主角后方
+        var O = castSlot(i, t, s);
         slotX = O.x; slotZ = O.z;
         delay = T.cast + 0.06 + CAST_ORDER.indexOf(i) * 0.07;
         dur = 0.5;
-        scK = 0.72 + 0.04 * (1 - sat(O.u / 1.2));
+        scK = 0.70 + 0.05 * Math.cos(O.ang);
       }
       var m = C.mesh, gs = C.glow, ped = C.ped, bm = C.beam;
       // v2.2b：七位角色一律不上传 WebGL 贴图，由 2D 叠加层按 3D 投影位置绘制（相机朝向的平面在 3D/2D 下观感一致），
@@ -1071,9 +1076,9 @@
       if (pi <= 0) { C.on = false; C.pop = 0; gs.visible = false; ped.visible = false; bm.visible = false; continue; }
       var e = ease.outCubic(pi);
       var pop = sat(pi * 2.4);
-      var fk = isFinale ? 0 : castFocusW(t, i);
-      // 聚光者从弧线位置平滑迈到台前（x=0, z=+1.18, 1.08×）；其余留在弧线上来回巡游
-      var x = lerp(slotX, 0, fk), z = lerp(slotZ, 1.18, fk);
+      var fk = isFinale ? 0 : castSlot(i, t, s).fk;
+      // 大圈轮转本身把主角带到正前方（ang≈0, x=0, z=+2.35）；不再单独走位
+      var x = slotX, z = slotZ;
       var bob = Math.sin(t * 1.7 + i * 0.9) * 0.035;
       var sc = lerp(scK, 1.08, fk) * (0.66 + 0.34 * e);
       if (isFinale) sc *= 1 + 0.035 * Math.sin(sat((pi - 0.7) / 0.3) * Math.PI);
@@ -2065,7 +2070,7 @@
     drawCastPips(t, k, aIn);
   }
   function drawCast2D(t, p) {
-    // 纯 2D 回退（WebGL 不可用）：其余 6 位沿左右弧线来回巡游，聚光者迈到台前，正后方留空档
+    // 纯 2D 回退（WebGL 不可用）：7 位沿大圈单向轮转，换人时整圈转一格，上一任向左移一格到后方
     drawSpace(t, { isleAlpha: 0 });
     fillRadial(480, 380, 470, [[0, 'rgba(120,130,255,.24)'], [0.55, 'rgba(90,80,220,.09)'], [1, 'rgba(0,0,0,0)']]);
     var gg = ctx.createLinearGradient(0, 400, 0, 500);
@@ -2080,11 +2085,12 @@
       sparklePath(ctx, xx, yy, s.r * 1.6, t * 0.4 + s.ph); ctx.fill();
     }
     ctx.globalAlpha = 1;
+    var cs = carouselStep(t);
     // 按 z 从远到近绘制，台前聚光者压在最上
     var ord = [];
     for (si = 0; si < CAST_DRAW.length; si++) {
-      var idx = CAST_DRAW[si], fk = castFocusW(t, idx), O0 = castOrbitPos(idx, t);
-      ord.push({ idx: idx, z: lerp(O0.z, 1.18, fk), fk: fk, o: O0 });
+      var idx = CAST_DRAW[si], O0 = castSlot(idx, t, cs);
+      ord.push({ idx: idx, z: O0.z, fk: O0.fk, o: O0 });
     }
     ord.sort(function (A, B) { return A.z - B.z; });
     for (var d = 0; d < ord.length; d++) {
@@ -2093,10 +2099,10 @@
       var pi = sat((t - delay) / 0.55);
       if (pi <= 0) continue;
       var e = ease.outCubic(pi), pop = sat(pi * 2.4);
-      var cx = 480 + lerp(O.o.x, 0, fk2) * 88;
+      var cx = 480 + O.o.x * 86;
       var zNow = O.z;
-      var by = 430 + (zNow - 1.18) * 8 + (1 - e) * 20;
-      var sizeK = lerp(0.76 - 0.04 * sat(O.o.u / 1.2), 1.14, fk2) * (0.72 + 0.28 * e);
+      var by = 430 + (zNow - 2.35) * 7.5 + (1 - e) * 20;
+      var sizeK = lerp(0.70 + 0.05 * Math.cos(O.o.ang), 1.14, fk2) * (0.72 + 0.28 * e);
       var ih = 200 * sizeK, iw = ih * 0.8;
       // 落位光环
       ctx.save(); ctx.globalAlpha = pop * (0.28 + 0.62 * fk2);
@@ -2564,14 +2570,15 @@
     fontReady: function () { return titleFontReady; },
     // 诊断（验收/测试用）：3D 舞台状态、角色贴图/2D 补位数量、当前可见角色数
     diag: function () {
-      var n2 = 0, n3 = 0, on = 0, backGap = 99, minAlpha = 1;
+      var n2 = 0, n3 = 0, on = 0, backGap = 99, minAlpha = 1, hero = -1, heroZ = -99;
       if (G3.chars) for (var i = 0; i < G3.chars.length; i++) {
         var C = G3.chars[i];
         if (C.on) { on++; if (C.use2D) n2++; else if (C.tex) n3++; minAlpha = Math.min(minAlpha, C.pop); }
         // 聚光者正后方空档：后台角色 |x| 的最小值（越大越空）
         if (C.on && C.z < 0.5) backGap = Math.min(backGap, Math.abs(C.x));
+        if (C.on && C.z > heroZ) { heroZ = C.z; hero = i; }
       }
-      return { gl: glOK, texBroken: glTexBroken, isFile: IS_FILE, chars2D: n2, chars3D: n3, charsOn: on, font: titleFontReady, backGap: +backGap.toFixed(2), minAlpha: +minAlpha.toFixed(2) };
+      return { gl: glOK, texBroken: glTexBroken, isFile: IS_FILE, chars2D: n2, chars3D: n3, charsOn: on, font: titleFontReady, backGap: +backGap.toFixed(2), minAlpha: +minAlpha.toFixed(2), hero: hero, rot: +carouselStep(tt).toFixed(2) };
     },
     time: function () { return tt; },          // 当前播放进度（秒），测试/调试用
     // 调试/验收：冻结在指定时刻（停止循环，只画这一帧），resume() 恢复播放
