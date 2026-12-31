@@ -1,6 +1,6 @@
-/* 拾星跃迁 · 开机影片 v2.3（v1.9 新增；v2.0 升级 3D+2D 混合 + 原创配乐 + 19.8s；v2.2 保留开场隧道，其余镜头全部重做；v2.3 点名段一次只亮一人）
+/* 拾星跃迁 · 开机影片 v2.4（v1.9 新增；v2.0 升级 3D+2D 混合 + 原创配乐 + 19.8s；v2.2 保留开场隧道，其余镜头全部重做；v2.4 巡游转圈 + 台前聚光 + 正后方空档）
  * 镜头：S0 星跃隧道（保留）→ S1 跃迁抵达（冲出星门 / 行星地平线升起，不再有大标题镜头）→
- *       S2 七位跃迁者·追光点名（7 个空档席位只留淡光环，每次只请 1 位上台、100% 不透明，底部大字衬线名牌）→
+ *       S2 七位跃迁者·追光点名（其余 6 位沿左右弧线转圈来回巡游、全员 100% 不透明，聚光者迈到台前且正后方留空档；底部大字衬线名牌）→
  *       S3 六大玩法·全息卡牌轮播（3D 圆环卡牌，卡面 Canvas 绘制，主题图标 + 序号 + 徽章 + 动词）→
  *       S4 定版（V 形七人群像站在行星晨昏线 + 星雨 + 烫金落款 / CTA）。
  * 字体：内嵌 Noto Serif SC 子集（OFL，assets/intro-fonts.js）：SkyTitle（900 标题四字）/ SkyDisplay（900 大字号）/ SkySerif（600 正文）。
@@ -874,7 +874,7 @@
       // 追光柱（billboard 面片）
       var beam = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 8.2), new THREE.MeshBasicMaterial({ map: beamTexture(), color: ci, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
       beam.visible = false; beam.renderOrder = -3; G3.cast.add(beam);
-      G3.chars.push({ mesh: mesh, glow: gs, ped: ped, pedRim: pring, pedOuter: pring2, beam: beam, tex: null, use2D: false, on: false, sc: 1, pop: 0, tilt: 0, alpha: 1, feet: { x: 0, y: -1, z: 0 } });
+      G3.chars.push({ idx: i, mesh: mesh, glow: gs, ped: ped, pedRim: pring, pedOuter: pring2, beam: beam, tex: null, use2D: false, on: false, sc: 1, pop: 0, tilt: 0, alpha: 1, feet: { x: 0, y: -1, z: 0 } });
     }
     // 镜面舞台圆台
     G3.stageFloor = new THREE.Mesh(new THREE.CircleGeometry(9.6, 72), new THREE.MeshBasicMaterial({ map: floorTexture(), transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -999,7 +999,7 @@
     return { x: (_ndc.x * 0.5 + 0.5) * W, y: (0.5 - _ndc.y * 0.5) * H };
   }
 
-  // ---- v2.3 追光点名：一次只展示一位（其余留空位），每人 0.70s，共 7 位；群像只在 S4 定版出现 ----
+  // ---- v2.4 追光点名：聚光者独占台前，其余 6 位沿左右弧线转圈来回展示；聚光者正后方留空档 ----
   var CAST_ORDER = [3, 2, 4, 1, 5, 0, 6];
   var CAST_DRAW = [0, 6, 1, 5, 2, 4, 3];    // 绘制顺序：远的先画，中间的压在上面
   var CAST_F0 = 0.32, CAST_FD = 0.70;
@@ -1016,9 +1016,18 @@
     var fw = t - (T.cast + CAST_F0 + w * CAST_FD);
     if (fw <= 0) return 0;
     var inK = ease.outCubic(sat(fw / 0.16));
-    // 前 6 位在下一位开始前恰好淡出，保证任何时刻台上最多只有 1 位；最后一位持续到本段结束
+    // 前 6 位在下一位开始前恰好回位，保证任何时刻只有 1 位在台前聚光
     var outK = w < CAST_ORDER.length - 1 ? (1 - ease.inCubic(sat((fw - (CAST_FD - 0.12)) / 0.12))) : 1;
     return inK * outK;
+  }
+  // 左右对称展开并沿小椭圆来回转圈巡游：|x| ≥ 1.5，聚光者正后方（x≈0, z<0）始终留空档
+  function castOrbitPos(i, t) {
+    var w = CAST_ORDER.indexOf(i);
+    var side = (w % 2 === 0) ? -1 : 1;
+    var rank = Math.floor(w / 2);
+    var ph = t * 1.55 + w * 1.35;
+    var u = Math.max(0.42, 0.44 + rank * 0.22 + 0.10 * Math.sin(ph));
+    return { x: side * u * 3.6, z: 1.15 - u * 2.7 + 0.34 * Math.cos(ph), u: u };
   }
 
   function updateCastGL(t, isFinale) {
@@ -1046,12 +1055,12 @@
         dur = 0.72;
         scK = i === 3 ? 1.18 : 1.08;
       } else {
-        // 空位弧线：只留淡光环标记席位，不站人
-        slotX = (i - 3) * 1.34;
-        slotZ = -0.17 * (i - 3) * (i - 3);
+        // 左右弧线巡游：其余 6 位一直转圈来回展示，正后方（|x| 很小、z<0）始终留空档
+        var O = castOrbitPos(i, t);
+        slotX = O.x; slotZ = O.z;
         delay = T.cast + 0.06 + CAST_ORDER.indexOf(i) * 0.07;
         dur = 0.5;
-        scK = 0.9 + 0.08 * (1 - dd / 3);
+        scK = 0.72 + 0.04 * (1 - sat(O.u / 1.2));
       }
       var m = C.mesh, gs = C.glow, ped = C.ped, bm = C.beam;
       // v2.2b：七位角色一律不上传 WebGL 贴图，由 2D 叠加层按 3D 投影位置绘制（相机朝向的平面在 3D/2D 下观感一致），
@@ -1059,25 +1068,14 @@
       C.use2D = true;
       m.visible = false;
       var pi = sat((t - delay) / dur);
-      var fk = isFinale ? 0 : castFocusW(t, i);
-      if (!isFinale) {
-        // 空档席位：只保留微弱光环，背景不出现任何其它人物
-        ped.visible = pi > 0;
-        ped.position.set(slotX, baseY - 0.01, slotZ);
-        var ps0 = 0.78 + 0.22 * ease.outBack(sat((t - (delay - 0.1)) / 0.5), 1.4);
-        ped.scale.set(ps0, 1, ps0);
-        C.pedRim.material.opacity = 0.14 * pi;
-        C.pedOuter.material.opacity = 0.07 * pi;
-        ped.children[0].material.opacity = 0.03 * pi;
-        gs.visible = false; bm.visible = false;
-        if (fk <= 0.004) { C.on = false; C.pop = 0; continue; }
-      }
+      if (pi <= 0) { C.on = false; C.pop = 0; gs.visible = false; ped.visible = false; bm.visible = false; continue; }
       var e = ease.outCubic(pi);
       var pop = sat(pi * 2.4);
-      // 点名者独占台前聚光（x=0, z=+1.18）；非点名者一律不显示，避免「前后重复 / 半透明」观感
-      var x = isFinale ? slotX : 0, z = isFinale ? slotZ : 1.18;
+      var fk = isFinale ? 0 : castFocusW(t, i);
+      // 聚光者从弧线位置平滑迈到台前（x=0, z=+1.18, 1.08×）；其余留在弧线上来回巡游
+      var x = lerp(slotX, 0, fk), z = lerp(slotZ, 1.18, fk);
       var bob = Math.sin(t * 1.7 + i * 0.9) * 0.035;
-      var sc = isFinale ? (scK * (0.66 + 0.34 * e)) : (1.08 * (0.86 + 0.14 * e));
+      var sc = lerp(scK, 1.08, fk) * (0.66 + 0.34 * e);
       if (isFinale) sc *= 1 + 0.035 * Math.sin(sat((pi - 0.7) / 0.3) * Math.PI);
       var y = baseY + 0.03 + bob + (1 - e) * (isFinale ? 0.42 : 0.14) + 1.95 * sc / 2;
       m.position.set(x, y, z);
@@ -1085,26 +1083,26 @@
       C.tilt = (1 - e) * (i < 3 ? -0.08 : 0.08);
       m.rotateZ(C.tilt);
       m.scale.set(sc, sc, 1);
-      // 全部立绘都是 100% 不透明；切换只靠淡入淡出，不做半透明压暗
-      C.alpha = pop * (isFinale ? 1 : fk);
+      // 七位一律 100% 不透明，靠台前位置 / 尺寸 / 追光柱区分主次（不再有半透明压暗）
+      C.alpha = pop;
       m.material.opacity = C.alpha;
       C.on = true; C.sc = sc; C.pop = C.alpha; C.y = y; C.x = x; C.z = z;
       gs.position.set(x, baseY + 0.07, z + 0.04);
-      gs.material.opacity = C.alpha * 0.62 * (1 + 0.08 * Math.sin(t * 2.2 + i));
-      gs.scale.set(2.35 * sc, 1.3 * sc, 1);
+      gs.material.opacity = C.alpha * (0.12 + 0.5 * fk) * (1 + 0.08 * Math.sin(t * 2.2 + i));
+      gs.scale.set((1.7 + 0.65 * fk) * sc, (0.95 + 0.35 * fk) * sc, 1);
       gs.visible = true;
       ped.visible = !isFinale;
       ped.position.set(x, baseY - 0.01, z);
-      var ps = 0.94 + 0.18 * ease.outBack(sat((t - (delay - 0.1)) / 0.5), 1.4);
+      var ps = 0.78 + 0.22 * ease.outBack(sat((t - (delay - 0.1)) / 0.5), 1.4) + 0.18 * fk;
       ped.scale.set(ps, 1, ps);
-      C.pedRim.material.opacity = 0.4 + 0.45 * C.alpha + 0.1 * Math.sin(t * 2.4 + i * 1.3);
-      C.pedOuter.material.opacity = 0.22 + 0.3 * C.alpha;
-      ped.children[0].material.opacity = 0.16 * C.alpha;
+      C.pedRim.material.opacity = 0.2 + 0.65 * fk + 0.08 * Math.sin(t * 2.4 + i * 1.3);
+      C.pedOuter.material.opacity = 0.1 + 0.42 * fk;
+      ped.children[0].material.opacity = (0.04 + 0.14 * fk) * C.alpha;
       bm.visible = !isFinale;
       bm.position.set(x, baseY + 0.03 + 4.1, z - 0.06);
       bm.quaternion.copy(camQ);
-      bm.material.opacity = C.alpha * 0.44 * (1 + 0.06 * Math.sin(t * 1.6 + i));
-      bm.scale.set(sc * 1.16, 1, 1);
+      bm.material.opacity = C.alpha * (0.02 + 0.42 * fk) * (1 + 0.06 * Math.sin(t * 1.6 + i));
+      bm.scale.set(sc * (0.85 + 0.32 * fk), 1, 1);
       C.feet.x = x; C.feet.y = baseY + 0.03; C.feet.z = z + 0.1;
     }
     for (var k = 0; k < G3.crystals.length; k++) {
@@ -1789,10 +1787,15 @@
   // 贴图不可用（file:// 安全策略 / 上传异常）时：按 3D 投影位置用 2D 画立绘，与 3D 舞台无缝拼接
   function drawCastOverlay2D(t, isFinale) {
     if (!glOK || !G3.chars) return;
+    // 按 z 从远到近排序绘制：台前聚光者压在巡游者之上
+    var order = [];
     for (var di = 0; di < CAST_DRAW.length; di++) {
-      var i = CAST_DRAW[di], C = G3.chars[i];
-      if (!C || !C.on || !C.use2D) continue;
-      var img = IMG[i];
+      var C0 = G3.chars[CAST_DRAW[di]];
+      if (C0 && C0.on && C0.use2D) order.push(C0);
+    }
+    order.sort(function (a, b) { return a.z - b.z; });
+    for (var dj = 0; dj < order.length; dj++) {
+      var C = order[dj], i = C.idx, img = IMG[i];
       if (!img || !img.complete || img.naturalWidth === 0) continue;
       var pF = projectGL(C.x, C.feet.y, C.z), pT = projectGL(C.x, C.y + 1.95 * C.sc / 2, C.z);
       if (!pF || !pT) continue;
@@ -2062,23 +2065,13 @@
     drawCastPips(t, k, aIn);
   }
   function drawCast2D(t, p) {
-    // 纯 2D 回退（WebGL 不可用）：弧线站位 + 聚焦者走到台前
+    // 纯 2D 回退（WebGL 不可用）：其余 6 位沿左右弧线来回巡游，聚光者迈到台前，正后方留空档
     drawSpace(t, { isleAlpha: 0 });
     fillRadial(480, 380, 470, [[0, 'rgba(120,130,255,.24)'], [0.55, 'rgba(90,80,220,.09)'], [1, 'rgba(0,0,0,0)']]);
     var gg = ctx.createLinearGradient(0, 400, 0, 500);
     gg.addColorStop(0, 'rgba(110,120,255,0)'); gg.addColorStop(0.5, 'rgba(120,130,255,.2)'); gg.addColorStop(1, 'rgba(10,14,40,0)');
     ctx.fillStyle = gg; ctx.fillRect(40, 400, 880, 100);
-    var si, fi = castFocusInfo(t);
-    // 空档席位：只画淡光环，不站人
-    for (si = 0; si < CHARS.length; si++) {
-      var q = sat((t - (T.cast + 0.06 + CAST_ORDER.indexOf(si) * 0.07)) / 0.55);
-      if (q <= 0) continue;
-      var qx = 480 + (si - 3) * 118, qy = 448 - Math.abs(si - 3) * 8;
-      ctx.save(); ctx.globalAlpha = 0.16 * q;
-      ctx.strokeStyle = rgba(CHARS[si].color, 0.7); ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.ellipse(qx, qy, 52, 13, 0, 0, 6.2832); ctx.stroke();
-      ctx.restore();
-    }
+    var si;
     for (si = 0; si < SPARKS.length; si++) {
       var s = SPARKS[si], yy = ((s.y - t * s.sp) % 470 + 470) % 470 + 90;
       var xx = s.x + Math.sin(t * 0.7 + s.ph) * s.drift;
@@ -2087,40 +2080,50 @@
       sparklePath(ctx, xx, yy, s.r * 1.6, t * 0.4 + s.ph); ctx.fill();
     }
     ctx.globalAlpha = 1;
-    for (var d = 0; d < CAST_DRAW.length; d++) {
-      var idx = CAST_DRAW[d], alpha = castFocusW(t, idx);
-      if (alpha <= 0.004) continue;
-      var delay = T.cast + 0.06 + CAST_ORDER.indexOf(idx) * 0.07;
+    // 按 z 从远到近绘制，台前聚光者压在最上
+    var ord = [];
+    for (si = 0; si < CAST_DRAW.length; si++) {
+      var idx = CAST_DRAW[si], fk = castFocusW(t, idx), O0 = castOrbitPos(idx, t);
+      ord.push({ idx: idx, z: lerp(O0.z, 1.18, fk), fk: fk, o: O0 });
+    }
+    ord.sort(function (A, B) { return A.z - B.z; });
+    for (var d = 0; d < ord.length; d++) {
+      var O = ord[d], idx2 = O.idx, fk2 = O.fk;
+      var delay = T.cast + 0.06 + CAST_ORDER.indexOf(idx2) * 0.07;
       var pi = sat((t - delay) / 0.55);
-      var e = ease.outCubic(pi);
-      var cx = 480, by = 430 + (1 - e) * 24;
-      var ih = 200 * 1.14 * (0.86 + 0.14 * e), iw = ih * 0.8;
+      if (pi <= 0) continue;
+      var e = ease.outCubic(pi), pop = sat(pi * 2.4);
+      var cx = 480 + lerp(O.o.x, 0, fk2) * 88;
+      var zNow = O.z;
+      var by = 430 + (zNow - 1.18) * 8 + (1 - e) * 20;
+      var sizeK = lerp(0.76 - 0.04 * sat(O.o.u / 1.2), 1.14, fk2) * (0.72 + 0.28 * e);
+      var ih = 200 * sizeK, iw = ih * 0.8;
       // 落位光环
-      ctx.save(); ctx.globalAlpha = alpha * 0.9;
-      var og = ctx.createRadialGradient(cx, by - 2, 0, cx, by - 2, 92);
-      og.addColorStop(0, rgba(CHARS[idx].color, 0.36)); og.addColorStop(0.5, rgba(CHARS[idx].color, 0.12)); og.addColorStop(1, rgba(CHARS[idx].color, 0));
-      ctx.fillStyle = og; ctx.beginPath(); ctx.ellipse(cx, by, 96, 24, 0, 0, 6.2832); ctx.fill();
-      ctx.strokeStyle = rgba(CHARS[idx].color, 0.62); ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.ellipse(cx, by, 62, 15, 0, 0, 6.2832); ctx.stroke();
+      ctx.save(); ctx.globalAlpha = pop * (0.28 + 0.62 * fk2);
+      var og = ctx.createRadialGradient(cx, by - 2, 0, cx, by - 2, 80 + 14 * fk2);
+      og.addColorStop(0, rgba(CHARS[idx2].color, 0.34)); og.addColorStop(0.5, rgba(CHARS[idx2].color, 0.12)); og.addColorStop(1, rgba(CHARS[idx2].color, 0));
+      ctx.fillStyle = og; ctx.beginPath(); ctx.ellipse(cx, by, 82 + 16 * fk2, 20 + 4 * fk2, 0, 0, 6.2832); ctx.fill();
+      ctx.strokeStyle = rgba(CHARS[idx2].color, 0.26 + 0.36 * fk2); ctx.lineWidth = 1.4 + 0.5 * fk2;
+      ctx.beginPath(); ctx.ellipse(cx, by, 50 + 12 * fk2, 12 + 3 * fk2, 0, 0, 6.2832); ctx.stroke();
       ctx.restore();
-      // 追光柱
-      var beamA = alpha * 0.3;
+      // 追光柱（只给台前聚光者）
+      var beamA = pop * fk2 * 0.3;
       if (beamA > 0.01) {
         var bg = ctx.createLinearGradient(0, 0, 0, by);
-        bg.addColorStop(0, rgba(CHARS[idx].color, beamA)); bg.addColorStop(0.72, rgba(CHARS[idx].color, beamA * 0.35)); bg.addColorStop(1, rgba(CHARS[idx].color, 0));
+        bg.addColorStop(0, rgba(CHARS[idx2].color, beamA)); bg.addColorStop(0.72, rgba(CHARS[idx2].color, beamA * 0.35)); bg.addColorStop(1, rgba(CHARS[idx2].color, 0));
         ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = bg;
         var bw0 = 76, bw1 = 124;
         ctx.beginPath(); ctx.moveTo(cx - bw1, 0); ctx.lineTo(cx + bw1, 0); ctx.lineTo(cx + bw0, by); ctx.lineTo(cx - bw0, by); ctx.closePath(); ctx.fill(); ctx.restore();
       }
       // 立绘（100% 不透明 + 深色衬影）
-      var img = IMG[idx];
+      var img = IMG[idx2];
       if (img && img.complete && img.naturalWidth > 0) {
-        ctx.save(); ctx.globalAlpha = alpha;
-        ctx.translate(cx, by); ctx.rotate((1 - e) * (idx < 3 ? -0.06 : 0.06));
+        ctx.save(); ctx.globalAlpha = pop;
+        ctx.translate(cx, by); ctx.rotate((1 - e) * (idx2 < 3 ? -0.06 : 0.06));
         ctx.shadowColor = 'rgba(0,0,0,.78)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 2;
         ctx.drawImage(img, -iw / 2, -ih, iw, ih); ctx.restore();
       } else {
-        ctx.save(); ctx.globalAlpha = alpha * 0.5; ctx.fillStyle = CHARS[idx].color;
+        ctx.save(); ctx.globalAlpha = pop * 0.5; ctx.fillStyle = CHARS[idx2].color;
         rr(ctx, cx - iw * 0.3, by - ih * 0.86, iw * 0.6, ih * 0.86, 30); ctx.fill(); ctx.restore();
       }
     }
@@ -2561,12 +2564,14 @@
     fontReady: function () { return titleFontReady; },
     // 诊断（验收/测试用）：3D 舞台状态、角色贴图/2D 补位数量、当前可见角色数
     diag: function () {
-      var n2 = 0, n3 = 0, on = 0;
+      var n2 = 0, n3 = 0, on = 0, backGap = 99, minAlpha = 1;
       if (G3.chars) for (var i = 0; i < G3.chars.length; i++) {
         var C = G3.chars[i];
-        if (C.on) { on++; if (C.use2D) n2++; else if (C.tex) n3++; }
+        if (C.on) { on++; if (C.use2D) n2++; else if (C.tex) n3++; minAlpha = Math.min(minAlpha, C.pop); }
+        // 聚光者正后方空档：后台角色 |x| 的最小值（越大越空）
+        if (C.on && C.z < 0.5) backGap = Math.min(backGap, Math.abs(C.x));
       }
-      return { gl: glOK, texBroken: glTexBroken, isFile: IS_FILE, chars2D: n2, chars3D: n3, charsOn: on, font: titleFontReady };
+      return { gl: glOK, texBroken: glTexBroken, isFile: IS_FILE, chars2D: n2, chars3D: n3, charsOn: on, font: titleFontReady, backGap: +backGap.toFixed(2), minAlpha: +minAlpha.toFixed(2) };
     },
     time: function () { return tt; },          // 当前播放进度（秒），测试/调试用
     // 调试/验收：冻结在指定时刻（停止循环，只画这一帧），resume() 恢复播放

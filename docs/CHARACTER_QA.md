@@ -351,3 +351,12 @@
 - **2D 层**：`drawCastOverlay2D` 与 `drawCast2D` 在 `drawImage` 前加 `shadowColor='rgba(0,0,0,.78)', shadowBlur=13, shadowOffsetY=2` 深色衬影，浅色角色不发虚；`drawCast2D` 重写为「空档席位细环 + 单人 100% 不透明立绘 + 追光柱」；`drawCastNameBlock` 删去全员分支，保留 60px 衬线名 / 序号 / `LEAPER / 07` / 7 格进度条。
 - **验证**：`tests/intro_check.mjs` **12/12 PASS**（`_run_intro_check.log`）：I2 十帧指纹互异；I8 file:// 9.3s `charsOn=1, chars2D=1, chars3D=0, texBroken=false, px.n=1`，19.15s `charsOn=7, chars2D=7, px.n=7`，`errs=[]`；I7 0 异常。桌面 `intro_2a/2b/2d_cast`、`intro_4_finale` 与手机 `m_intro_2a/2b/2d_cast`、`m_intro_4_finale` 目视核对：点名段后台为空档、仅一人实心站立，定版七人齐聚且全不透明。
 - **证据**：`tests/evidence/intro_{2a,2b,2d}_cast.png`、`intro_{4,4a}_finale.png`、`intro_file_cast.png`、`intro_file_finale.png`、`m_intro_{2a,2b,2d}_cast.png`、`m_intro_4_finale.png`、`_run_intro_check.log`。
+
+## 27. 开机影片角色展示语义校准：正后方空档 + 其余 6 位转圈来回巡游（v2.4，2026-12-31）
+用户澄清：「后面空挡是展示的人物后面空挡，其他人物都是转圈来回展示的」——空档指**台前聚光者正后方**，不是把其他人物全部隐藏；其余 6 位应沿舞台转圈来回展示。
+
+- **代码**：`assets/intro.js`（v2.4，约 2610 行）；`tests/intro_check.mjs`（I8 增补 `backGap/minAlpha` 断言）。时间轴与配乐谱面不变。
+- **轨道**：`castOrbitPos(i,t)`：`w=CAST_ORDER.indexOf(i)`，`side=(w%2===0)?-1:1`，`rank=floor(w/2)`，`ph=t*1.55+w*1.35`，`u=max(0.42, 0.44+rank*0.22+0.10*sin(ph))`，`x=side*u*3.6`，`z=1.15-u*2.7+0.34*cos(ph)`。6 位各走小椭圆来回巡游，`|x|≥1.51`，正后方 `x≈0,z<0` 始终空档；`scK=0.72+0.04*(1-sat(u/1.2))`。
+- **3D/2D 同步**：`updateCastGL(t,false)` 中 `x=lerp(slotX,0,fk), z=lerp(slotZ,1.18,fk), sc=lerp(scK,1.08,fk)`，`C.alpha=pop`（全员 100% 不透明，无 0.42 压暗、无隐藏）；追光柱/脚下光环/背光按 `fk` 加权；`drawCastOverlay2D` 按 `C.z` 升序绘制（远先近后，台前聚光者压顶）；`drawCast2D` 用同一 `castOrbitPos` 映射 2D 坐标并按 `z` 排序绘制，保持全不透明与深色衬影；`buildCastGL` 角色状态新增 `idx` 字段。
+- **诊断**：`SkyIntro.diag()` 新增 `backGap`（`C.on && C.z<0.5` 的 `|C.x|` 最小值，越大表示正后方越空）与 `minAlpha`（可见角色最小 `pop`）。
+- **验证**：`tests/intro_check.mjs` **12/12 PASS**：I8 file:// 9.3s `charsOn=7, chars2D=7, chars3D=0, texBroken=false, minAlpha>0.99, backGap>1.2, px.n=7`，19.15s 定版 `charsOn=7, chars2D=7, px.n=7`，`errs=[]`；I7 0 异常。桌面 `intro_{2a,2b,2c,2d}_cast` 与手机 `m_intro_{2a,2b,2d}_cast` 目视核对：台前 1 位聚光最大、左右各 3 位来回换位、聚光者正后方空档、全员实心不透明。
